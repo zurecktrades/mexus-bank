@@ -308,7 +308,7 @@ export default function SupportPage() {
       </div>
 
       {section === "chat" ? (
-        <div className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder overflow-hidden flex flex-col h-[460px]">
+        <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder overflow-hidden flex flex-col h-[460px]">
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {messages.map((msg) => {
               const isUser = msg.sender_role === "user";
@@ -380,7 +380,7 @@ export default function SupportPage() {
           </form>
         </div>
       ) : (
-        <div className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 text-center space-y-5">
+        <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 text-center space-y-5">
           <div className="w-16 h-16 rounded-2xl bg-mexus-blue/12 text-mexus-blue flex items-center justify-center mx-auto">
             <Headphones className="w-8 h-8" />
           </div>

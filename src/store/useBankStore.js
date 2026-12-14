@@ -34,7 +34,103 @@ export const useBankStore = create((set, get) => ({
     set({ transactions: data || [], loadingTx: false });
   },
 
-  // 2. Submit KYC application (sets status to 'pending' so auto-popup stops)
+  // 2. Submit deposit as 'pending' until admin approves it
+  addMoney: async ({
+    amount,
+    method = "Deposit",
+    asset = "USD",
+    network = null,
+    walletAddress = null,
+    txHash = null,
+    description = "",
+  }) => {
+    set({ actionLoading: true, error: null, lastReceipt: null });
+
+    try {
+      const uid = useAuthStore.getState().user?.id;
+      const profile = useAuthStore.getState().profile;
+      const account = useAuthStore.getState().account;
+
+      if (!uid) {
+        throw new Error("You must be signed in to deposit funds.");
+      }
+
+      const numericAmount = Number(amount);
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        throw new Error("Enter a valid deposit amount greater than $0.00.");
+      }
+
+      const currentBalance = Number(account?.balance ?? 0);
+      const kycStatus = profile?.kyc_status || "unverified";
+      const isUnlimited =
+        kycStatus === "verified" && account?.max_balance_limit === null;
+
+      const maxBalanceCap =
+        account?.max_balance_limit !== null &&
+        account?.max_balance_limit !== undefined
+          ? Number(account.max_balance_limit)
+          : isUnlimited
+          ? null
+          : 100000.0;
+
+      if (
+        maxBalanceCap !== null &&
+        currentBalance + numericAmount > maxBalanceCap
+      ) {
+        throw new Error(
+          `Deposit exceeds your $${maxBalanceCap.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+          })} max balance limit.`
+        );
+      }
+
+      const reference =
+        txHash?.trim() ||
+        `DEP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+
+      const shortDesc =
+        description?.trim() ||
+        (method ? `Deposit (${method})` : "Deposit");
+
+      const { data: txRow, error: txErr } = await supabase
+        .from("transactions")
+        .insert({
+          sender_id: uid,
+          receiver_id: uid,
+          amount: numericAmount,
+          type: "deposit",
+          status: "pending",
+          description: shortDesc.slice(0, 80),
+          reference,
+        })
+        .select()
+        .single();
+
+      if (txErr) throw txErr;
+
+      await get().fetchTransactions(uid);
+
+      const receipt = txRow || {
+        amount: numericAmount,
+        method,
+        asset,
+        network,
+        walletAddress,
+        status: "pending",
+        reference,
+        description: shortDesc,
+      };
+
+      set({ actionLoading: false, lastReceipt: receipt });
+      return { success: true, data: receipt };
+    } catch (err) {
+      const message = err?.message || "Unable to submit deposit.";
+      set({ error: message, actionLoading: false });
+      return { success: false, error: message };
+    }
+  },
+
+  // 3. Submit KYC application
   submitKyc: async (formData) => {
     set({ actionLoading: true, error: null });
 
@@ -74,7 +170,7 @@ export const useBankStore = create((set, get) => ({
     }
   },
 
-  // 3. Transfer funds (enforces unverified/verified limits on Postgres)
+  // 4. Transfer funds
   sendTransfer: async ({ recipientAccountNumber, amount, note }) => {
     set({ actionLoading: true, error: null, lastReceipt: null });
 
@@ -92,7 +188,7 @@ export const useBankStore = create((set, get) => ({
       const { data, error } = await supabase.rpc("transfer_funds", {
         recipient_acc_num: cleanAccount,
         transfer_amount: numericAmount,
-        note: note?.trim() || "Mexus Bank Transfer",
+        note: (note?.trim() || "Withdrawal").slice(0, 80),
       });
 
       if (error) throw error;
@@ -112,7 +208,6 @@ export const useBankStore = create((set, get) => ({
     }
   },
 
-  // 4. Clear store states (e.g., on sign out or modal close)
   clearBankError: () => set({ error: null }),
   clearReceipt: () => set({ lastReceipt: null }),
   resetBankStore: () =>

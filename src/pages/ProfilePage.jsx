@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "../store/useAuthStore";
 import { useThemeStore } from "../store/useThemeStore";
-import KycModal from "../components/modals/KycModal";
 
 export default function ProfilePage() {
   const navigate = useNavigate();
@@ -28,7 +27,6 @@ export default function ProfilePage() {
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
-  const [kycOpen, setKycOpen] = useState(false);
   const [enrollingKey, setEnrollingKey] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -47,9 +45,9 @@ export default function ProfilePage() {
     setEnrollingKey(false);
 
     if (res.success) {
-      toast.success("Passkey registered for your account.");
+      toast.success("Passkey registered!");
     } else {
-      toast.error(res.error || "Operation canceled or failed.");
+      toast.error(res.error || "Operation failed.");
     }
   };
 
@@ -57,7 +55,6 @@ export default function ProfilePage() {
     setLoggingOut(true);
     await signOut();
     setLoggingOut(false);
-    toast.success("Signed out of Mexus Bank.");
     navigate("/auth", { replace: true });
   };
 
@@ -65,27 +62,14 @@ export default function ProfilePage() {
     <div className="space-y-6 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-mexus-blue">
-            ACCOUNT &amp; SECURITY
-          </p>
           <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
-            Profile &amp; Settings
+            Profile Settings
           </h1>
         </div>
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          disabled={loggingOut}
-          className="inline-flex items-center gap-2 rounded-xl border border-mexus-danger/30 bg-mexus-danger/10 hover:bg-mexus-danger text-mexus-danger hover:text-white px-4 py-2.5 text-xs font-semibold transition cursor-pointer disabled:opacity-60"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>{loggingOut ? "Logging out..." : "Log Out"}</span>
-        </button>
       </div>
 
       {/* Identity & KYC Card */}
-      <div className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 space-y-5">
+      <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-mexus-blue/12 text-mexus-blue">
@@ -129,12 +113,12 @@ export default function ProfilePage() {
           <div className="p-3.5 rounded-2xl bg-mexus-background dark:bg-mexus-darkBg border border-mexus-border dark:border-mexus-darkBorder">
             <p className="text-mexus-muted dark:text-mexus-darkMuted flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-mexus-blue" />
-              <span>Saved Address</span>
+              <span>Address</span>
             </p>
             <p className="font-semibold text-mexus-navy dark:text-white mt-1 truncate">
               {profile?.street_address
-                ? `${profile.street_address}, ${profile.city || ""}`
-                : "Added during onboarding"}
+                ? `${profile?.street_address}, ${profile?.city || ""}`
+                : "No address saved"}
             </p>
           </div>
         </div>
@@ -146,24 +130,26 @@ export default function ProfilePage() {
               <span>
                 {kycStatus === "pending"
                   ? "Your KYC submission is currently under review."
-                  : "Complete KYC with your saved details, ID document, and selfie to unlock unlimited limits."}
+                  : "Complete KYC with your details, ID document, and selfie to unlock unlimited limits."}
               </span>
             </p>
 
             <button
               type="button"
-              onClick={() => setKycOpen(true)}
+              onClick={() => navigate("/kyc")}
               className="bg-mexus-blue hover:bg-mexus-navy text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer"
             >
-              {kycStatus === "pending" ? "View / Update KYC" : "Verify Identity (KYC)"}
+              {kycStatus === "pending"
+                ? "View / Update KYC"
+                : "Verify Identity (KYC)"}
             </button>
           </div>
         )}
       </div>
 
       {/* Passkeys & Appearance */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 space-y-4">
+      <div className="grid grid-cols-1 gap-6">
+        <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-mexus-navy dark:text-white flex items-center gap-2">
               <Fingerprint className="w-4 h-4 text-mexus-blue" />
@@ -187,7 +173,7 @@ export default function ProfilePage() {
           </p>
         </div>
 
-        <div className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 flex items-center justify-between gap-4">
+        <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 flex items-center justify-between gap-4">
           <div>
             <h2 className="text-sm font-bold text-mexus-navy dark:text-white">
               Appearance
@@ -204,25 +190,33 @@ export default function ProfilePage() {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-xs font-semibold hover:border-mexus-blue transition cursor-pointer"
           >
             {theme === "light" ? (
-              <>
+              <div className="w-max h-4 rounded-full flex flex-row gap-2">
                 <Moon className="w-4 h-4 text-mexus-navy" />
-                <span>Dark Mode</span>
-              </>
+                <span className="text-xs font-semibold">Dark Mode</span>
+              </div>
             ) : (
-              <>
+              <div className="w-max h-4 rounded-full flex flex-row gap-6">
                 <Sun className="w-4 h-4 text-mexus-warning" />
-                <span>Light Mode</span>
-              </>
+                <span className="text-xs font-semibold">Light Mode</span>
+              </div>
             )}
           </button>
         </div>
       </div>
 
-      <KycModal
-        isOpen={kycOpen}
-        onClose={() => setKycOpen(false)}
-        kycStatus={kycStatus}
-      />
+      <div className="grid grid-cols-1 gap-6">
+        <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 space-y-4">
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="inline-flex items-center gap-2 group rounded-xl border border-mexus-danger/30 bg-mexus-danger/10 hover:bg-red-50 text-mexus-danger px-4 py-2.5 text-xs font-semibold transition cursor-pointer disabled:opacity-60"
+          >
+            <LogOut className="w-4 h-4 group-hover:rotate-12 ease-in-out transition-all duration-300" />
+            <span>{loggingOut ? "Logging out..." : "Log Out"}</span>
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

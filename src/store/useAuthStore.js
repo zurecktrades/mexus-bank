@@ -17,50 +17,135 @@ const formatPasskeyErrorMessage = () => "Operation canceled or failed.";
 
 let hydrationSeq = 0;
 
+const withTimeout = (promise, ms = 4000) =>
+  Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("Request timed out.")), ms)
+    ),
+  ]);
+
 export const useAuthStore = create((set, get) => ({
   user: null,
   profile: null,
   account: null,
   passkeys: [],
+  initialized: false,
   loading: true,
   error: null,
 
   initAuth: () => {
     let active = true;
+    let lastHydratedUserId = undefined; // undefined = not yet hydrated
 
-    const hydrateSession = async (session) => {
+    const hardStopTimer = setTimeout(() => {
+      if (active) {
+        set({ initialized: true, loading: false });
+      }
+    }, 4500);
+
+    const hydrateSession = async (session, { showSpinner = true } = {}) => {
       const seq = ++hydrationSeq;
       if (!active) return;
 
-      if (session?.user) {
-        set({ user: session.user, loading: true });
-        await get().fetchUserData(session.user.id);
-        if (active && seq === hydrationSeq) {
-          set({ loading: false });
+      const nextUserId = session?.user?.id ?? null;
+
+      // Avoid duplicate full-spinner hydration for the exact same user session
+      if (
+        lastHydratedUserId !== undefined &&
+        lastHydratedUserId === nextUserId &&
+        get().initialized
+      ) {
+        if (session?.user) {
+          set({ user: session.user, loading: false });
+          get().fetchUserData(session.user.id);
+        } else {
+          set({
+            user: null,
+            profile: null,
+            account: null,
+            passkeys: [],
+            loading: false,
+          });
         }
-      } else if (seq === hydrationSeq) {
+        return;
+      }
+
+      lastHydratedUserId = nextUserId;
+
+      if (showSpinner) {
+        set({ loading: true });
+      }
+
+      try {
+        if (session?.user) {
+          set({ user: session.user });
+          await withTimeout(get().fetchUserData(session.user.id), 4000);
+          if (active && seq === hydrationSeq) {
+            set({ initialized: true, loading: false });
+          }
+        } else if (seq === hydrationSeq) {
+          set({
+            user: null,
+            profile: null,
+            account: null,
+            passkeys: [],
+            initialized: true,
+            loading: false,
+          });
+        }
+      } catch (err) {
+        if (active && seq === hydrationSeq) {
+          set({
+            error: err?.message || "Failed to initialize session.",
+            initialized: true,
+            loading: false,
+          });
+        }
+      }
+    };
+
+    withTimeout(supabase.auth.getSession(), 4000)
+      .then(({ data: { session }, error }) => {
+        if (!active) return;
+        if (error) {
+          set({
+            error: formatAuthErrorMessage(error),
+            initialized: true,
+            loading: false,
+          });
+          return;
+        }
+        hydrateSession(session, { showSpinner: true });
+      })
+      .catch(() => {
+        if (!active) return;
+        set({ initialized: true, loading: false });
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "SIGNED_OUT") {
+        lastHydratedUserId = null;
+        hydrationSeq += 1;
         set({
           user: null,
           profile: null,
           account: null,
           passkeys: [],
+          initialized: true,
           loading: false,
         });
+        return;
       }
-    };
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      hydrateSession(session);
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      hydrateSession(session);
+      hydrateSession(session, { showSpinner: !get().initialized });
     });
 
     return () => {
       active = false;
+      clearTimeout(hardStopTimer);
       subscription.unsubscribe();
     };
   },
@@ -102,6 +187,12 @@ export const useAuthStore = create((set, get) => ({
       const normalizedEmail = email.trim().toLowerCase();
       const trimmedName = fullName.trim();
 
+      const {
+        max_balance_limit: _ignoredMax,
+        single_transfer_limit: _ignoredSingle,
+        ...profileFields
+      } = metadata;
+
       const { data, error } = await supabase.auth.signUp({
         email: normalizedEmail,
         password,
@@ -128,20 +219,20 @@ export const useAuthStore = create((set, get) => ({
             full_name: trimmedName,
             account_number: accountNumber,
             kyc_status: "unverified",
-            ...metadata,
+            ...profileFields,
           },
           { onConflict: "id" }
         );
 
         set({ user: data.user });
-        await get().fetchUserData(uid);
+        await withTimeout(get().fetchUserData(uid), 4000).catch(() => {});
       }
 
-      set({ loading: false });
+      set({ initialized: true, loading: false });
       return { success: true, data };
     } catch (err) {
       const message = formatAuthErrorMessage(err);
-      set({ error: message, loading: false });
+      set({ error: message, initialized: true, loading: false });
       return { success: false, error: message };
     }
   },
@@ -158,14 +249,16 @@ export const useAuthStore = create((set, get) => ({
 
       if (data?.user?.id) {
         set({ user: data.user });
-        await get().fetchUserData(data.user.id);
+        await withTimeout(get().fetchUserData(data.user.id), 4000).catch(
+          () => {}
+        );
       }
 
-      set({ loading: false });
+      set({ initialized: true, loading: false });
       return { success: true, data };
     } catch (err) {
       const message = formatAuthErrorMessage(err);
-      set({ error: message, loading: false });
+      set({ error: message, initialized: true, loading: false });
       return { success: false, error: message };
     }
   },
@@ -180,14 +273,16 @@ export const useAuthStore = create((set, get) => ({
         data?.user || (await supabase.auth.getUser()).data?.user;
       if (resolvedUser?.id) {
         set({ user: resolvedUser });
-        await get().fetchUserData(resolvedUser.id);
+        await withTimeout(get().fetchUserData(resolvedUser.id), 4000).catch(
+          () => {}
+        );
       }
 
-      set({ loading: false });
+      set({ initialized: true, loading: false });
       return { success: true, data };
     } catch (err) {
       const message = formatPasskeyErrorMessage(err);
-      set({ error: message, loading: false });
+      set({ error: message, initialized: true, loading: false });
       return { success: false, error: message };
     }
   },
@@ -210,12 +305,13 @@ export const useAuthStore = create((set, get) => ({
   signOut: async () => {
     hydrationSeq += 1;
     set({ loading: true, error: null });
-    await supabase.auth.signOut();
+    await supabase.auth.signOut().catch(() => {});
     set({
       user: null,
       profile: null,
       account: null,
       passkeys: [],
+      initialized: true,
       loading: false,
     });
   },

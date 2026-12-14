@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { toast } from "react-toastify";
 import {
   Send,
-  Plus,
-  ShieldAlert,
+  Globe,
+  Building2,
   CheckCircle2,
   ArrowUpRight,
   Wallet,
@@ -11,36 +11,35 @@ import {
 import { useAuthStore } from "../store/useAuthStore";
 import { useBankStore } from "../store/useBankStore";
 
-export default function TransfersPage({
-  initialMode = "send",
-  onOpenKyc,
-  onNavigateTab,
-}) {
+export default function TransferPage({ onNavigateTab }) {
   const user = useAuthStore((s) => s.user);
   const profile = useAuthStore((s) => s.profile);
   const account = useAuthStore((s) => s.account);
   const fetchUserData = useAuthStore((s) => s.fetchUserData);
 
   const sendTransfer = useBankStore((s) => s.sendTransfer);
-  const addMoney = useBankStore((s) => s.addMoney);
   const fetchTransactions = useBankStore((s) => s.fetchTransactions);
   const actionLoading = useBankStore((s) => s.actionLoading);
   const error = useBankStore((s) => s.error);
   const clearBankError = useBankStore((s) => s.clearBankError);
 
-  const [mode, setMode] = useState(initialMode === "add" ? "add" : "send");
+  const [transferMode, setTransferMode] = useState("local"); // 'local' | 'wire'
+
+  // Shared fields
   const [recipientAccount, setRecipientAccount] = useState("");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  const [fundingMethod, setFundingMethod] = useState("Instant Bank Link");
+
+  // International Wire fields
+  const [beneficiaryName, setBeneficiaryName] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [swiftBic, setSwiftBic] = useState("");
+  const [ibanOrRouting, setIbanOrRouting] = useState("");
+  const [destinationCountry, setDestinationCountry] = useState("United Kingdom");
+  const [currency, setCurrency] = useState("USD");
+
   const [localError, setLocalError] = useState("");
   const [lastReceipt, setLastReceipt] = useState(null);
-
-  useEffect(() => {
-    setMode(initialMode === "add" ? "add" : "send");
-    setLocalError("");
-    clearBankError?.();
-  }, [initialMode, clearBankError]);
 
   const kycStatus = profile?.kyc_status || "unverified";
   const isUnlimited =
@@ -53,7 +52,7 @@ export default function TransfersPage({
       ? Number(account.max_balance_limit)
       : isUnlimited
       ? null
-      : 2500;
+      : 100000.0;
 
   const transferCap =
     account?.single_transfer_limit !== null &&
@@ -61,20 +60,26 @@ export default function TransfersPage({
       ? Number(account.single_transfer_limit)
       : isUnlimited
       ? null
-      : 500;
+      : 10000.0;
 
   const maxLimitLabel =
     maxBalanceCap === null
       ? "Unlimited"
-      : `$${maxBalanceCap.toLocaleString("en-US", { minimumFractionDigits: 0 })}`;
+      : `$${maxBalanceCap.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`;
 
   const transferLimitLabel =
     transferCap === null
       ? "Unlimited"
-      : `$${transferCap.toLocaleString("en-US", { minimumFractionDigits: 0 })}`;
+      : `$${transferCap.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`;
 
   const switchMode = (nextMode) => {
-    setMode(nextMode);
+    setTransferMode(nextMode);
     setLocalError("");
     setLastReceipt(null);
     clearBankError?.();
@@ -88,106 +93,123 @@ export default function TransfersPage({
 
     const parsedAmount = Number(amount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setLocalError("Enter a valid amount greater than $0.00.");
+      setLocalError("Enter a valid transfer amount greater than $0.00.");
       return;
     }
 
-    if (mode === "send") {
+    if (transferMode === "local") {
       if (!recipientAccount.trim()) {
-        setLocalError("Enter the recipient's Mexus account number.");
+        setLocalError("Enter the recipient's account number.");
         return;
       }
+
       if (
         profile?.account_number &&
         recipientAccount.trim() === profile.account_number
       ) {
-        setLocalError("Use Add Money or choose a different recipient account.");
+        setLocalError("Choose a different recipient account number.");
         return;
       }
-      if (parsedAmount > numericBalance) {
-        setLocalError("Insufficient balance for this transfer.");
+    } else {
+      if (!beneficiaryName.trim()) {
+        setLocalError("Enter the beneficiary's full legal or business name.");
         return;
       }
-      if (transferCap !== null && parsedAmount > transferCap) {
-        setLocalError(
-          `Single transfer exceeds your ${transferLimitLabel} limit. Verify KYC to unlock unlimited transfers.`
-        );
+      if (!bankName.trim()) {
+        setLocalError("Enter the receiving bank name.");
         return;
       }
-
-      const fn = sendTransfer;
-      if (typeof fn !== "function") {
-        setLocalError("Transfer action is not configured in useBankStore.");
+      if (!swiftBic.trim() || swiftBic.trim().length < 8) {
+        setLocalError("Enter a valid 8 or 11-character SWIFT / BIC code.");
         return;
       }
-
-      const res = await fn({
-        recipientAccountNumber: recipientAccount.trim(),
-        amount: parsedAmount,
-        description: description.trim() || "Mexus Bank Transfer",
-      });
-
-      if (res && res.success === false) {
-        setLocalError(res.error || "Transfer could not be completed.");
+      if (!ibanOrRouting.trim()) {
+        setLocalError("Enter the beneficiary IBAN or account/routing number.");
         return;
       }
+    }
 
-      if (user?.id) {
-        await Promise.all([fetchUserData(user.id), fetchTransactions(user.id)]);
-      }
-
-      setLastReceipt({
-        kind: "send",
-        amount: parsedAmount,
-        target: recipientAccount.trim(),
-        note: description.trim() || "Mexus Bank Transfer",
-        ref: res?.data?.reference || `MX-${Date.now().toString().slice(-6)}`,
-      });
-      setAmount("");
-      setDescription("");
-      toast.success("Transfer sent successfully.");
+    if (parsedAmount > numericBalance) {
+      setLocalError("Insufficient balance for this transfer.");
       return;
     }
 
-    // Add money flow
-    if (maxBalanceCap !== null && numericBalance + parsedAmount > maxBalanceCap) {
+    if (transferCap !== null && parsedAmount > transferCap) {
       setLocalError(
-        `Adding $${parsedAmount.toLocaleString()} would exceed your ${maxLimitLabel} balance cap. Verify KYC for unlimited balance.`
+        `Single transfer exceeds your ${transferLimitLabel} limit. Complete KYC to unlock unlimited transfers.`
       );
       return;
     }
 
-    const addFn = addMoney;
-    if (typeof addFn !== "function") {
-      setLocalError("Add Money action is not configured in useBankStore.");
+    if (typeof sendTransfer !== "function") {
+      setLocalError("Transfer action is not configured in useBankStore.");
       return;
     }
 
-    const res = await addFn({
+    const formattedNote =
+      transferMode === "wire"
+        ? `Intl Wire (${currency}) • ${beneficiaryName.trim()} • ${bankName.trim()} (${swiftBic
+            .trim()
+            .toUpperCase()})${
+            description.trim() ? ` — ${description.trim()}` : ""
+          }`
+        : description.trim() || "Mexus Local Transfer";
+
+    const res = await sendTransfer({
+      transferType: transferMode,
+      recipientAccountNumber:
+        transferMode === "local"
+          ? recipientAccount.trim()
+          : ibanOrRouting.trim(),
+      beneficiaryName:
+        transferMode === "wire" ? beneficiaryName.trim() : undefined,
+      bankName: transferMode === "wire" ? bankName.trim() : undefined,
+      swiftBic:
+        transferMode === "wire" ? swiftBic.trim().toUpperCase() : undefined,
+      country: transferMode === "wire" ? destinationCountry : undefined,
+      currency: transferMode === "wire" ? currency : "USD",
       amount: parsedAmount,
-      method: fundingMethod,
-      description: description.trim() || `Deposit via ${fundingMethod}`,
+      description: formattedNote,
     });
 
     if (res && res.success === false) {
-      setLocalError(res.error || "Unable to add funds.");
+      setLocalError(res.error || "Transfer could not be completed.");
       return;
     }
 
     if (user?.id) {
-      await Promise.all([fetchUserData(user.id), fetchTransactions(user.id)]);
+      await Promise.all([
+        fetchUserData?.(user.id),
+        fetchTransactions?.(user.id),
+      ]);
     }
 
     setLastReceipt({
-      kind: "add",
+      mode: transferMode,
       amount: parsedAmount,
-      target: fundingMethod,
-      note: description.trim() || `Deposit via ${fundingMethod}`,
-      ref: res?.data?.reference || `DEP-${Date.now().toString().slice(-6)}`,
+      recipient:
+        transferMode === "local"
+          ? recipientAccount.trim()
+          : `${beneficiaryName.trim()} (${ibanOrRouting.trim()})`,
+      bankInfo:
+        transferMode === "wire"
+          ? `${bankName.trim()} • ${swiftBic.trim().toUpperCase()} • ${destinationCountry}`
+          : null,
+      note: formattedNote,
+      ref:
+        res?.data?.reference ||
+        `${transferMode === "wire" ? "WIRE" : "MX"}-${Date.now()
+          .toString()
+          .slice(-6)}`,
     });
+
     setAmount("");
     setDescription("");
-    toast.success("Funds added to your balance.");
+    toast.success(
+      transferMode === "wire"
+        ? "International wire transfer submitted."
+        : "Local transfer sent successfully."
+    );
   };
 
   const activeError = localError || error;
@@ -195,11 +217,8 @@ export default function TransfersPage({
   return (
     <div className="space-y-5 pb-8">
       <div>
-        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-mexus-blue">
-          MOVING FUNDS
-        </p>
         <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
-          {mode === "send" ? "Send Money" : "Add Money"}
+          Send Money
         </h1>
       </div>
 
@@ -225,62 +244,40 @@ export default function TransfersPage({
 
         <div className="text-right text-xs">
           <p className="text-mexus-muted dark:text-mexus-darkMuted">
-            Current Limits
+            Transfer Limits
           </p>
           <p className="font-semibold text-mexus-navy dark:text-white">
-            Max: {maxLimitLabel} • Tx: {transferLimitLabel}
+            Tx: {transferLimitLabel} • Max: {maxLimitLabel}
           </p>
         </div>
       </div>
 
-      {!isUnlimited && (
-        <div className="rounded-2xl bg-mexus-warning/10 border border-mexus-warning/35 p-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 text-xs">
-            <ShieldAlert className="w-4 h-4 text-mexus-warning shrink-0 mt-0.5" />
-            <p className="text-mexus-text dark:text-mexus-darkText leading-snug">
-              Your account is capped at <strong>{maxLimitLabel}</strong> balance
-              and <strong>{transferLimitLabel}</strong> per transfer. Verify KYC
-              to unlock unlimited limits.
-            </p>
-          </div>
-          {kycStatus !== "pending" && (
-            <button
-              type="button"
-              onClick={onOpenKyc}
-              className="shrink-0 bg-mexus-warning text-white text-xs font-semibold px-3 py-1.5 rounded-xl cursor-pointer"
-            >
-              Verify
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Mode Switcher */}
+      {/* Transfer Type Switcher */}
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder">
         <button
           type="button"
-          onClick={() => switchMode("send")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-            mode === "send"
-              ? "bg-mexus-blue text-white"
-              : "text-mexus-muted dark:text-mexus-darkMuted"
+          onClick={() => switchMode("local")}
+          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            transferMode === "local"
+              ? "bg-mexus-blue text-white shadow-2xs"
+              : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
           }`}
         >
-          <Send className="w-3.5 h-3.5" />
-          <span>Send Transfer</span>
+          <Building2 className="w-3.5 h-3.5" />
+          <span>Local Transfer</span>
         </button>
 
         <button
           type="button"
-          onClick={() => switchMode("add")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-            mode === "add"
-              ? "bg-mexus-blue text-white"
-              : "text-mexus-muted dark:text-mexus-darkMuted"
+          onClick={() => switchMode("wire")}
+          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            transferMode === "wire"
+              ? "bg-mexus-blue text-white shadow-2xs"
+              : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
           }`}
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Money</span>
+          <Globe className="w-3.5 h-3.5" />
+          <span>International Wire</span>
         </button>
       </div>
 
@@ -302,9 +299,9 @@ export default function TransfersPage({
             <div className="flex items-center gap-2 text-mexus-success font-bold text-xs">
               <CheckCircle2 className="w-4 h-4" />
               <span>
-                {lastReceipt.kind === "send"
-                  ? "Transfer Completed"
-                  : "Deposit Completed"}
+                {lastReceipt.mode === "wire"
+                  ? "International Wire Initiated"
+                  : "Local Transfer Completed"}
               </span>
             </div>
             <button
@@ -318,20 +315,27 @@ export default function TransfersPage({
           </div>
           <p className="text-xs text-mexus-text dark:text-mexus-darkText">
             <strong>
-              ${lastReceipt.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
+              $
+              {lastReceipt.amount.toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+              })}
             </strong>{" "}
-            {lastReceipt.kind === "send" ? "sent to" : "added via"}{" "}
-            <span className="font-mono">{lastReceipt.target}</span> • Ref:{" "}
-            <span className="font-mono">{lastReceipt.ref}</span>
+            sent to <span className="font-mono">{lastReceipt.recipient}</span> •
+            Ref: <span className="font-mono">{lastReceipt.ref}</span>
           </p>
+          {lastReceipt.bankInfo && (
+            <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted">
+              {lastReceipt.bankInfo}
+            </p>
+          )}
         </div>
       )}
 
       <form
         onSubmit={handleSubmit}
-        className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-5 space-y-4"
+        className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-5 space-y-4"
       >
-        {mode === "send" ? (
+        {transferMode === "local" ? (
           <div>
             <label className="block text-xs font-semibold mb-1.5">
               Recipient Account Number *
@@ -348,20 +352,115 @@ export default function TransfersPage({
             />
           </div>
         ) : (
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">
-              Funding Source
-            </label>
-            <select
-              value={fundingMethod}
-              onChange={(e) => setFundingMethod(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
-            >
-              <option value="Instant Bank Link">Instant Bank Link</option>
-              <option value="Linked Debit Card">Linked Debit Card</option>
-              <option value="Wire / ACH Deposit">Wire / ACH Deposit</option>
-            </select>
-          </div>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Beneficiary Full Name *
+                </label>
+                <input
+                  type="text"
+                  value={beneficiaryName}
+                  onChange={(e) => {
+                    setLocalError("");
+                    setBeneficiaryName(e.target.value);
+                  }}
+                  placeholder="e.g. Jane Doe / Acme Ltd"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Destination Country *
+                </label>
+                <select
+                  value={destinationCountry}
+                  onChange={(e) => setDestinationCountry(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                >
+                  <option value="United Kingdom">United Kingdom</option>
+                  <option value="United States">United States</option>
+                  <option value="Canada">Canada</option>
+                  <option value="Germany">Germany</option>
+                  <option value="France">France</option>
+                  <option value="United Arab Emirates">
+                    United Arab Emirates
+                  </option>
+                  <option value="Other">Other International</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Receiving Bank Name *
+                </label>
+                <input
+                  type="text"
+                  value={bankName}
+                  onChange={(e) => {
+                    setLocalError("");
+                    setBankName(e.target.value);
+                  }}
+                  placeholder="e.g. Barclays Bank PLC"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  SWIFT / BIC Code *
+                </label>
+                <input
+                  type="text"
+                  maxLength={11}
+                  value={swiftBic}
+                  onChange={(e) => {
+                    setLocalError("");
+                    setSwiftBic(e.target.value.toUpperCase());
+                  }}
+                  placeholder="e.g. BARCGB22"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono uppercase focus:outline-none focus:border-mexus-blue"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold mb-1.5">
+                  IBAN / International Account Number *
+                </label>
+                <input
+                  type="text"
+                  value={ibanOrRouting}
+                  onChange={(e) => {
+                    setLocalError("");
+                    setIbanOrRouting(e.target.value.toUpperCase());
+                  }}
+                  placeholder="e.g. GB29NWBK60161331926819"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono uppercase focus:outline-none focus:border-mexus-blue"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Settlement Currency
+                </label>
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                >
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="CAD">CAD ($)</option>
+                </select>
+              </div>
+            </div>
+          </>
         )}
 
         <div>
@@ -381,7 +480,7 @@ export default function TransfersPage({
             className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-semibold focus:outline-none focus:border-mexus-blue"
           />
           <div className="flex flex-wrap gap-2 mt-2">
-            {[25, 100, 250, 500].map((preset) => (
+            {[50, 250, 500, 1000].map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -391,7 +490,7 @@ export default function TransfersPage({
                 }}
                 className="px-2.5 py-1 rounded-lg bg-mexus-background dark:bg-mexus-darkBg border border-mexus-border dark:border-mexus-darkBorder text-[11px] font-semibold hover:border-mexus-blue transition cursor-pointer"
               >
-                +${preset}
+                ${preset}
               </button>
             ))}
           </div>
@@ -399,16 +498,18 @@ export default function TransfersPage({
 
         <div>
           <label className="block text-xs font-semibold mb-1.5">
-            Note / Description (Optional)
+            {transferMode === "wire"
+              ? "Wire Purpose / Payment Reference (Optional)"
+              : "Note / Description (Optional)"}
           </label>
           <input
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={
-              mode === "send"
-                ? "What is this transfer for?"
-                : "Deposit reference or note"
+              transferMode === "wire"
+                ? "Invoice #1042 or family support"
+                : "What is this transfer for?"
             }
             className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
           />
@@ -419,17 +520,20 @@ export default function TransfersPage({
           disabled={actionLoading}
           className="w-full flex items-center justify-center gap-2 bg-mexus-blue hover:bg-mexus-navy disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer"
         >
-          {mode === "send" ? (
-            <>
-              <Send className="w-4 h-4" />
-              <span>{actionLoading ? "Sending..." : "Send Money Now"}</span>
-            </>
+          {transferMode === "wire" ? (
+            <Globe className="w-4 h-4" />
           ) : (
-            <>
-              <Plus className="w-4 h-4" />
-              <span>{actionLoading ? "Adding Funds..." : "Add Money Now"}</span>
-            </>
+            <Send className="w-4 h-4" />
           )}
+          <span>
+            {actionLoading
+              ? transferMode === "wire"
+                ? "Submitting Wire..."
+                : "Sending..."
+              : transferMode === "wire"
+              ? "Send"
+              : "Send"}
+          </span>
         </button>
       </form>
     </div>

@@ -6,36 +6,35 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   RefreshCw,
+  X,
+  Copy,
+  Check,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../store/useAuthStore";
+import { getTransactionMeta } from "../utils/txDisplay";
 
 export default function HistoryPage() {
   const user = useAuthStore((s) => s.user);
-  const account = useAuthStore((s) => s.account);
 
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("all"); // 'all' | 'credit' | 'debit'
+  const [selectedTx, setSelectedTx] = useState(null);
+  const [copiedRef, setCopiedRef] = useState(false);
 
   const loadTransactions = async () => {
     if (!user?.id) return;
     setLoading(true);
     try {
-      let query = supabase
+      const { data, error } = await supabase
         .from("transactions")
         .select("*")
+        .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
         .order("created_at", { ascending: false })
         .limit(100);
 
-      if (account?.id) {
-        query = query.eq("account_id", account.id);
-      } else {
-        query = query.eq("user_id", user.id);
-      }
-
-      const { data, error } = await query;
       if (error) throw error;
       setTransactions(Array.isArray(data) ? data : []);
     } catch {
@@ -47,13 +46,12 @@ export default function HistoryPage() {
 
   useEffect(() => {
     loadTransactions();
-  }, [user?.id, account?.id]);
+  }, [user?.id]);
 
   const filteredTransactions = useMemo(() => {
     return transactions.filter((tx) => {
-      const direction =
-        tx.direction ||
-        (Number(tx.amount) >= 0 && tx.type === "credit" ? "credit" : "debit");
+      const meta = getTransactionMeta(tx, user?.id);
+      const direction = meta.isIncoming ? "credit" : "debit";
 
       if (filterType !== "all" && direction !== filterType) {
         return false;
@@ -62,11 +60,10 @@ export default function HistoryPage() {
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
       const haystack = [
-        tx.title,
         tx.description,
-        tx.counterparty,
         tx.reference,
         tx.type,
+        tx.status,
         String(tx.amount),
       ]
         .filter(Boolean)
@@ -75,7 +72,18 @@ export default function HistoryPage() {
 
       return haystack.includes(q);
     });
-  }, [transactions, filterType, search]);
+  }, [transactions, filterType, search, user?.id]);
+
+  const handleCopyRef = async (ref) => {
+    if (!ref) return;
+    try {
+      await navigator.clipboard.writeText(ref);
+      setCopiedRef(true);
+      setTimeout(() => setCopiedRef(false), 1600);
+    } catch {
+      setCopiedRef(false);
+    }
+  };
 
   const handleExportCsv = () => {
     if (filteredTransactions.length === 0) {
@@ -83,24 +91,32 @@ export default function HistoryPage() {
       return;
     }
 
-    const headers = ["Date", "Type", "Description", "Reference", "Amount"];
+    const headers = [
+      "Date",
+      "Direction",
+      "Type",
+      "Description",
+      "Reference",
+      "Status",
+      "Amount",
+    ];
     const rows = filteredTransactions.map((tx) => {
+      const meta = getTransactionMeta(tx, user?.id);
       const dateStr = tx.created_at
         ? new Date(tx.created_at).toISOString()
         : "";
       const label = (
-        tx.title ||
-        tx.description ||
-        tx.counterparty ||
-        "Mexus Transaction"
+         (meta.isIncoming ? "Deposit" : "Withdrawal")
       ).replaceAll('"', '""');
       const ref = (tx.reference || tx.id || "").toString().replaceAll('"', '""');
       const amt = Number(tx.amount ?? 0).toFixed(2);
       return [
         `"${dateStr}"`,
+        `"${meta.isIncoming ? "incoming" : "outgoing"}"`,
         `"${tx.type || "transfer"}"`,
         `"${label}"`,
         `"${ref}"`,
+        `"${tx.status || "completed"}"`,
         `"${amt}"`,
       ].join(",");
     });
@@ -118,19 +134,20 @@ export default function HistoryPage() {
     toast.success("Account statement exported as CSV.");
   };
 
+  const selectedMeta = selectedTx
+    ? getTransactionMeta(selectedTx, user?.id)
+    : null;
+
   return (
     <div className="space-y-6 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-mexus-blue">
-            LEDGER &amp; STATEMENTS
-          </p>
           <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
             Transaction History
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex justify-between gap-2 w-full">
           <button
             type="button"
             onClick={loadTransactions}
@@ -187,7 +204,7 @@ export default function HistoryPage() {
       </div>
 
       {/* Transactions List */}
-      <div className="rounded-3xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder divide-y divide-mexus-border dark:divide-mexus-darkBorder overflow-hidden">
+      <div className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder divide-y divide-mexus-border dark:divide-mexus-darkBorder overflow-hidden">
         {loading ? (
           <div className="p-8 text-center text-xs text-mexus-muted dark:text-mexus-darkMuted">
             Loading transactions...
@@ -198,24 +215,23 @@ export default function HistoryPage() {
           </div>
         ) : (
           filteredTransactions.map((tx) => {
-            const isCredit =
-              tx.direction === "credit" || tx.type === "deposit" || tx.type === "credit";
-            const amt = Math.abs(Number(tx.amount ?? 0));
+            const meta = getTransactionMeta(tx, user?.id);
 
             return (
-              <div
+              <button
                 key={tx.id}
-                className="flex items-center justify-between gap-4 p-4 hover:bg-mexus-background/60 dark:hover:bg-mexus-darkBg/50 transition"
+                type="button"
+                onClick={() => {
+                  setCopiedRef(false);
+                  setSelectedTx(tx);
+                }}
+                className="w-full flex items-center justify-between gap-4 p-4 text-left hover:bg-mexus-background/60 dark:hover:bg-mexus-darkBg/50 transition cursor-pointer"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                      isCredit
-                        ? "bg-mexus-success/12 text-mexus-success"
-                        : "bg-mexus-blue/12 text-mexus-blue"
-                    }`}
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${meta.tone.iconBg}`}
                   >
-                    {isCredit ? (
+                    {meta.isIncoming ? (
                       <ArrowDownLeft className="w-4 h-4" />
                     ) : (
                       <ArrowUpRight className="w-4 h-4" />
@@ -223,10 +239,8 @@ export default function HistoryPage() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-mexus-navy dark:text-white truncate">
-                      {tx.title ||
-                        tx.description ||
-                        tx.counterparty ||
-                        "Mexus Transfer"}
+                      {
+                        (meta.isIncoming ? "Deposit" : "Withdrawal")}
                     </p>
                     <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted truncate">
                       {tx.created_at
@@ -238,25 +252,121 @@ export default function HistoryPage() {
                 </div>
 
                 <div className="text-right shrink-0">
-                  <p
-                    className={`text-sm font-bold ${
-                      isCredit
-                        ? "text-mexus-success"
-                        : "text-mexus-navy dark:text-white"
-                    }`}
+                  <p className={`text-sm font-bold ${meta.tone.amountColor}`}>
+                    {meta.formattedAmount}
+                  </p>
+                  <span
+                    className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${meta.tone.badgeColor}`}
                   >
-                    {isCredit ? "+" : "-"}$
-                    {amt.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                  </p>
-                  <p className="text-[10px] uppercase tracking-wider text-mexus-muted dark:text-mexus-darkMuted">
-                    {tx.status || "completed"}
-                  </p>
+                    {meta.statusLabel}
+                  </span>
                 </div>
-              </div>
+              </button>
             );
           })
         )}
       </div>
+
+      {/* Transaction Details Modal */}
+      {selectedTx && selectedMeta && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Transaction Details"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-2xs flex items-center justify-center p-4"
+          onClick={() => setSelectedTx(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-5 space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-mexus-navy dark:text-white">
+                Transaction Details
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSelectedTx(null)}
+                aria-label="Close modal"
+                className="p-1.5 rounded-lg hover:bg-mexus-background dark:hover:bg-mexus-darkBg transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="py-3 px-4 rounded-xl bg-mexus-background dark:bg-mexus-darkBg text-center">
+              <p className="text-xs text-mexus-muted dark:text-mexus-darkMuted">
+                {selectedMeta.isIncoming ? "Deposit" : "Withdrawal"}
+              </p>
+              <p
+                className={`text-2xl font-extrabold mt-1 ${selectedMeta.tone.amountColor}`}
+              >
+                {selectedMeta.formattedAmount}
+              </p>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                  Status
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize ${selectedMeta.tone.badgeColor}`}
+                >
+                  {selectedMeta.statusLabel}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                  Date
+                </span>
+                <span className="font-medium text-mexus-navy dark:text-white">
+                  {selectedTx.created_at
+                    ? new Date(selectedTx.created_at).toLocaleString()
+                    : "—"}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                  Description
+                </span>
+                <span className="font-medium text-mexus-navy dark:text-white text-right">
+                  {selectedTx.description ||
+                    (selectedMeta.isIncoming ? "Deposit" : "Withdrawal")}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-1 border-t border-mexus-border dark:border-mexus-darkBorder">
+                <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                  Reference
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyRef(selectedTx.reference)}
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-mexus-blue hover:underline cursor-pointer"
+                >
+                  <span>{selectedTx.reference || selectedTx.id}</span>
+                  {copiedRef ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSelectedTx(null)}
+              className="w-full py-2.5 rounded-xl bg-mexus-blue hover:bg-mexus-navy text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

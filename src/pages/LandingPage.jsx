@@ -179,7 +179,7 @@ export default function LandingPage() {
 
             <motion.h1
               variants={itemVariants}
-              className="text-4xl sm:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-[1.08] text-mexus-navy dark:text-white"
+              className="text-4xl sm:text-5xl lg:text-[3.4rem] font-bold tracking-tight leading-[1.08] text-mexus-navy dark:text-white"
             >
               Smarter clarity for everyday money
             </motion.h1>

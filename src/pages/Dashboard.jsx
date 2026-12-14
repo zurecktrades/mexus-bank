@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Send,
   Plus,
@@ -14,34 +15,21 @@ import {
   Copy,
   Check,
   RefreshCw,
-  Home,
-  MessageSquare,
-  User,
 } from "lucide-react";
 import BrandLogo from "../components/brand/BrandLogo";
 import { useAuthStore } from "../store/useAuthStore";
 import { useBankStore } from "../store/useBankStore";
+import { getTransactionMeta } from "../utils/txDisplay";
 
-const NAV_ITEMS = [
-  { id: "dashboard", label: "Home", icon: Home },
-  { id: "transfers", label: "Transfers", icon: Send },
-  { id: "cards", label: "Cards", icon: CreditCard },
-  { id: "support", label: "Support", icon: MessageSquare },
-  { id: "profile", label: "Profile", icon: User },
-];
+export default function Dashboard({ onNavigateTab }) {
+  const navigate = useNavigate();
 
-export default function Dashboard({
-  activeTab = "dashboard",
-  onOpenKyc,
-  onOpenTransfer,
-  onNavigateTab,
-}) {
   const user = useAuthStore((s) => s.user);
   const profile = useAuthStore((s) => s.profile);
   const account = useAuthStore((s) => s.account);
   const fetchUserData = useAuthStore((s) => s.fetchUserData);
 
-  const transactions = useBankStore((s) => s.transactions);
+  const transactions = useBankStore((s) => s.transactions || []);
   const loadingTx = useBankStore((s) => s.loadingTx);
   const fetchTransactions = useBankStore((s) => s.fetchTransactions);
 
@@ -53,7 +41,11 @@ export default function Dashboard({
     profile?.account_number || user?.user_metadata?.account_number || "";
 
   useEffect(() => {
-    if (user?.id && !profile?.account_number && typeof fetchUserData === "function") {
+    if (
+      user?.id &&
+      !profile?.account_number &&
+      typeof fetchUserData === "function"
+    ) {
       fetchUserData(user.id);
     }
   }, [user?.id, profile?.account_number, fetchUserData]);
@@ -74,7 +66,7 @@ export default function Dashboard({
       ? Number(account.max_balance_limit)
       : isUnlimited
       ? null
-      : 2500;
+      : 100000;
 
   const transferCap =
     account?.single_transfer_limit !== null &&
@@ -82,17 +74,21 @@ export default function Dashboard({
       ? Number(account.single_transfer_limit)
       : isUnlimited
       ? null
-      : 500;
+      : 10000;
 
   const maxLimitLabel =
     maxBalanceCap === null
       ? "Unlimited"
-      : `$${maxBalanceCap.toLocaleString("en-US", { minimumFractionDigits: 0 })}`;
+      : `$${maxBalanceCap.toLocaleString("en-US", {
+          minimumFractionDigits: 0,
+        })}`;
 
   const transferLimitLabel =
     transferCap === null
       ? "Unlimited"
-      : `$${transferCap.toLocaleString("en-US", { minimumFractionDigits: 0 })}`;
+      : `$${transferCap.toLocaleString("en-US", {
+          minimumFractionDigits: 0,
+        })}`;
 
   const initials = (profile?.full_name || user?.email || "MB")
     .trim()
@@ -100,6 +96,14 @@ export default function Dashboard({
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("");
+
+  const goToRoute = (path, tabId) => {
+    if (typeof onNavigateTab === "function" && tabId) {
+      onNavigateTab(tabId);
+      return;
+    }
+    navigate(path);
+  };
 
   const handleCopyAccount = async () => {
     if (!accountNumber) return;
@@ -116,7 +120,9 @@ export default function Dashboard({
     if (!user?.id) return;
     setRefreshing(true);
     await Promise.all([
-      typeof fetchUserData === "function" ? fetchUserData(user.id) : Promise.resolve(),
+      typeof fetchUserData === "function"
+        ? fetchUserData(user.id)
+        : Promise.resolve(),
       typeof fetchTransactions === "function"
         ? fetchTransactions(user.id)
         : Promise.resolve(),
@@ -127,48 +133,17 @@ export default function Dashboard({
   const recentTransactions = transactions.slice(0, 4);
 
   return (
-    <div className="space-y-5 pb-20">
+    <div className="space-y-3 pb-4">
       {/* Top App Bar */}
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <BrandLogo className="h-8 w-auto object-contain" alt="Mexus Bank" />
-          <div className="border-l border-mexus-border dark:border-mexus-darkBorder pl-2.5">
-            <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted leading-none">
-              Welcome back,
-            </p>
-            <h1 className="font-bold text-sm text-mexus-navy dark:text-white mt-0.5 leading-tight">
-              {profile?.full_name || "Mexus Customer"}
-            </h1>
-          </div>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => onNavigateTab?.("support")}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard text-xs font-semibold text-mexus-blue hover:border-mexus-blue transition cursor-pointer"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Chat &amp; Call</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing || loadingTx}
-            aria-label="Refresh account data"
-            className="p-2 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard text-mexus-text dark:text-mexus-darkText hover:border-mexus-blue transition cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-4 h-4 ${
-                refreshing || loadingTx ? "animate-spin text-mexus-blue" : ""
-              }`}
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab?.("profile")}
+            onClick={() => goToRoute("/profile", "profile")}
             aria-label="Open profile"
             className="w-9 h-9 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue font-bold text-xs flex items-center justify-center cursor-pointer"
           >
@@ -176,6 +151,15 @@ export default function Dashboard({
           </button>
         </div>
       </header>
+
+      <div className="flex items-center gap-2 pl-2">
+        <p className="text-sm text-mexus-muted dark:text-mexus-darkMuted leading-none">
+          Welcome back,
+        </p>
+        <h1 className="font-bold text-sm text-mexus-navy dark:text-white mt-0.5 leading-tight">
+          {profile?.full_name || "Mexus Customer"}
+        </h1>
+      </div>
 
       {/* KYC Status Banner */}
       {kycStatus !== "verified" && (
@@ -186,7 +170,7 @@ export default function Dashboard({
               : "bg-mexus-warning/10 border-mexus-warning/40"
           }`}
         >
-          <div className="flex items-start gap-2.5">
+          <div className="flex items-center gap-2.5">
             {kycStatus === "pending" ? (
               <Clock className="w-5 h-5 text-mexus-blue shrink-0 mt-0.5" />
             ) : (
@@ -198,12 +182,7 @@ export default function Dashboard({
                   ? "Verification Under Review"
                   : kycStatus === "rejected"
                   ? "Verification Rejected — Action Required"
-                  : "Complete Verification"}
-              </p>
-              <p className="text-mexus-muted dark:text-mexus-darkMuted mt-0.5 leading-snug">
-                {kycStatus === "pending"
-                  ? `Submitted. Current cap: ${maxLimitLabel} balance, ${transferLimitLabel} transfer.`
-                  : `Unverified cap: ${maxLimitLabel} balance, ${transferLimitLabel} transfer. Verify for unlimited.`}
+                  : "Complete Kyc Verification"}
               </p>
             </div>
           </div>
@@ -211,7 +190,7 @@ export default function Dashboard({
           {kycStatus !== "pending" && (
             <button
               type="button"
-              onClick={onOpenKyc}
+              onClick={() => navigate("/kyc")}
               className="shrink-0 bg-mexus-warning hover:opacity-90 text-white font-semibold text-xs px-3 py-2 rounded-xl transition cursor-pointer"
             >
               Verify Now
@@ -221,7 +200,7 @@ export default function Dashboard({
       )}
 
       {/* Main Balance Hero Card */}
-      <section className="rounded-3xl bg-gradient-to-br from-mexus-navy via-[#0A2563] to-mexus-blue p-5 text-white shadow-md">
+      <section className="rounded-xl bg-gradient-to-br from-mexus-navy via-[#0A2563] to-mexus-blue p-5 text-white shadow-md">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-blue-200">
             Available Balance • {account?.currency || "USD"}
@@ -241,10 +220,24 @@ export default function Dashboard({
           </button>
         </div>
 
-        <div className="mt-2 flex items-baseline gap-2">
+        <div className="mt-2 flex justify-between gap-2">
           <p className="text-3xl font-bold tracking-tight">
             {hideBalance ? "••••••••" : `$${formattedBalance}`}
           </p>
+
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing || loadingTx}
+            aria-label="Refresh account data"
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 transition cursor-pointer"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${
+                refreshing || loadingTx ? "animate-spin text-mexus-blue" : ""
+              }`}
+            />
+          </button>
         </div>
 
         <div className="mt-2 flex items-center gap-2">
@@ -297,9 +290,7 @@ export default function Dashboard({
       <section aria-label="Quick Actions" className="grid grid-cols-4 gap-2.5">
         <button
           type="button"
-          onClick={() =>
-            onOpenTransfer ? onOpenTransfer("send") : onNavigateTab?.("transfers")
-          }
+          onClick={() => goToRoute("/transfers", "transfers")}
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
@@ -310,20 +301,18 @@ export default function Dashboard({
 
         <button
           type="button"
-          onClick={() =>
-            onOpenTransfer ? onOpenTransfer("add") : onNavigateTab?.("transfers")
-          }
+          onClick={() => navigate("/deposit")}
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
             <Plus className="w-4 h-4" />
           </div>
-          <span className="text-xs font-medium">Add Money</span>
+          <span className="text-xs font-medium">Deposit</span>
         </button>
 
         <button
           type="button"
-          onClick={() => onNavigateTab?.("cards")}
+          onClick={() => goToRoute("/cards", "cards")}
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
@@ -334,7 +323,7 @@ export default function Dashboard({
 
         <button
           type="button"
-          onClick={() => onNavigateTab?.("history")}
+          onClick={() => goToRoute("/history", "history")}
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
@@ -352,7 +341,7 @@ export default function Dashboard({
           </h2>
           <button
             type="button"
-            onClick={() => onNavigateTab?.("history")}
+            onClick={() => goToRoute("/history", "history")}
             className="text-xs font-semibold text-mexus-blue hover:underline cursor-pointer"
           >
             See all
@@ -375,15 +364,7 @@ export default function Dashboard({
         ) : (
           <div className="divide-y divide-mexus-border dark:divide-mexus-darkBorder">
             {recentTransactions.map((tx) => {
-              const isIncoming =
-                tx.receiver_id === user?.id && tx.sender_id !== user?.id;
-              const formattedAmt = Number(tx.amount || 0).toLocaleString(
-                "en-US",
-                {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                }
-              );
+              const meta = getTransactionMeta(tx, user?.id);
               const dateStr = tx.created_at
                 ? new Date(tx.created_at).toLocaleDateString("en-US", {
                     month: "short",
@@ -398,13 +379,9 @@ export default function Dashboard({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        isIncoming
-                          ? "bg-mexus-success/10 text-mexus-success"
-                          : "bg-mexus-danger/10 text-mexus-danger"
-                      }`}
+                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${meta.tone.iconBg}`}
                     >
-                      {isIncoming ? (
+                      {meta.isIncoming ? (
                         <ArrowDownLeft className="w-4 h-4" />
                       ) : (
                         <ArrowUpRight className="w-4 h-4" />
@@ -412,12 +389,17 @@ export default function Dashboard({
                     </div>
 
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-mexus-text dark:text-mexus-darkText truncate">
-                        {tx.description ||
-                          (isIncoming
-                            ? "Incoming Transfer"
-                            : "Outgoing Transfer")}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs font-semibold text-mexus-text dark:text-mexus-darkText truncate">
+                          {
+                            (meta.isIncoming ? "Deposit" : "Withdrawal")}
+                        </p>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold capitalize shrink-0 ${meta.tone.badgeColor}`}
+                        >
+                          {meta.statusLabel}
+                        </span>
+                      </div>
                       <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted truncate">
                         {dateStr} • {tx.reference}
                       </p>
@@ -425,13 +407,9 @@ export default function Dashboard({
                   </div>
 
                   <span
-                    className={`text-xs font-bold shrink-0 ${
-                      isIncoming
-                        ? "text-mexus-success"
-                        : "text-mexus-text dark:text-mexus-darkText"
-                    }`}
+                    className={`text-xs font-bold shrink-0 ${meta.tone.amountColor}`}
                   >
-                    {isIncoming ? `+$${formattedAmt}` : `-$${formattedAmt}`}
+                    {meta.formattedAmount}
                   </span>
                 </div>
               );
@@ -439,33 +417,6 @@ export default function Dashboard({
           </div>
         )}
       </section>
-
-      {/* Bottom Navigation Bar */}
-      <nav
-        aria-label="Primary Navigation"
-        className="fixed bottom-0 inset-x-0 z-30 border-t border-mexus-border dark:border-mexus-darkBorder bg-mexus-white/95 dark:bg-mexus-darkCard/95 backdrop-blur"
-      >
-        <div className="max-w-xl mx-auto grid grid-cols-5 px-2 py-1.5">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-            const isActive = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onNavigateTab?.(id)}
-                className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
-                  isActive
-                    ? "text-mexus-blue bg-mexus-light/70 dark:bg-mexus-blue/15"
-                    : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }
