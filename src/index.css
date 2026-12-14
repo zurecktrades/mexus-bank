@@ -1,0 +1,38 @@
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+
+
+
+:root {
+  letter-spacing: 0.18px;
+  font-size: 16px;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  input, select,textarea{
+    font-family: sans-serif;
+    font-size: 16px !important;
+  }
+}
+
+@media (min-width: 640px) {
+  input, select,textarea{
+    font-family: sans-serif;
+    font-size: 0.875rem !important;
+  }
+  
+}
