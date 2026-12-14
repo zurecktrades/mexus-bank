@@ -13,22 +13,9 @@ const formatAuthErrorMessage = (err) => {
   return msg || "Authentication failed.";
 };
 
-const formatPasskeyErrorMessage = (err) => {
-  const name = err?.name || "";
-  const msg = (err?.message || "").toLowerCase();
+const formatPasskeyErrorMessage = () => "Operation canceled or failed.";
 
-  if (
-    name === "NotAllowedError" ||
-    msg.includes("timed out or was not allowed") ||
-    msg.includes("not allowed") ||
-    msg.includes("cancel") ||
-    msg.includes("abort")
-  ) {
-    return "Operation canceled or failed.";
-  }
-
-  return "Operation canceled or failed.";
-};
+let hydrationSeq = 0;
 
 export const useAuthStore = create((set, get) => ({
   user: null,
@@ -42,12 +29,16 @@ export const useAuthStore = create((set, get) => ({
     let active = true;
 
     const hydrateSession = async (session) => {
+      const seq = ++hydrationSeq;
       if (!active) return;
+
       if (session?.user) {
         set({ user: session.user, loading: true });
         await get().fetchUserData(session.user.id);
-        if (active) set({ loading: false });
-      } else {
+        if (active && seq === hydrationSeq) {
+          set({ loading: false });
+        }
+      } else if (seq === hydrationSeq) {
         set({
           user: null,
           profile: null,
@@ -108,12 +99,15 @@ export const useAuthStore = create((set, get) => ({
   signUp: async ({ email, password, fullName, metadata = {} }) => {
     set({ loading: true, error: null });
     try {
+      const normalizedEmail = email.trim().toLowerCase();
+      const trimmedName = fullName.trim();
+
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         password,
         options: {
           data: {
-            full_name: fullName.trim(),
+            full_name: trimmedName,
             ...metadata,
           },
         },
@@ -122,8 +116,25 @@ export const useAuthStore = create((set, get) => ({
       if (error) throw error;
 
       if (data?.user?.id && data?.session) {
+        const uid = data.user.id;
+        const accountNumber =
+          get().profile?.account_number ||
+          String(Math.floor(1000000000 + Math.random() * 9000000000));
+
+        await supabase.from("profiles").upsert(
+          {
+            id: uid,
+            email: normalizedEmail,
+            full_name: trimmedName,
+            account_number: accountNumber,
+            kyc_status: "unverified",
+            ...metadata,
+          },
+          { onConflict: "id" }
+        );
+
         set({ user: data.user });
-        await get().fetchUserData(data.user.id);
+        await get().fetchUserData(uid);
       }
 
       set({ loading: false });
@@ -197,6 +208,7 @@ export const useAuthStore = create((set, get) => ({
   },
 
   signOut: async () => {
+    hydrationSeq += 1;
     set({ loading: true, error: null });
     await supabase.auth.signOut();
     set({

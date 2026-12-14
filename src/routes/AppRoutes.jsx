@@ -1,18 +1,63 @@
-import React from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import React, { useState } from "react";
+import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import ProtectedRoute from "./ProtectedRoute";
 import PublicRoute from "./PublicRoute";
 import AppShell from "../components/layout/AppShell";
 import AuthPage from "../pages/AuthPage";
 import Dashboard from "../pages/Dashboard";
 import LandingPage from "../pages/LandingPage";
+import TransferPage from "../pages/TransferPage";
+import CardPage from "../pages/CardPage";
+import HistoryPage from "../pages/HistoryPage";
+import ProfilePage from "../pages/ProfilePage";
+import SupportPage from "../pages/SupportPage";
+import KycModal from "../components/modals/KycModal";
+import { useAuthStore } from "../store/useAuthStore";
 
-function SimpleTabPlaceholder({ title, subtitle }) {
+const TAB_TO_PATH = {
+  dashboard: "/dashboard",
+  transfers: "/transfers",
+  cards: "/cards",
+  history: "/history",
+  support: "/support",
+  profile: "/profile",
+};
+
+function ProtectedWorkspace({ children, transferMode = "send" }) {
+  const navigate = useNavigate();
+  const profile = useAuthStore((s) => s.profile);
+  const [kycOpen, setKycOpen] = useState(false);
+
+  const kycStatus = profile?.kyc_status || "unverified";
+
+  const handleNavigateTab = (tab) => {
+    const target = TAB_TO_PATH[tab] || "/dashboard";
+    navigate(target);
+  };
+
+  const handleOpenTransfer = (mode = "send") => {
+    navigate("/transfers", { state: { mode } });
+  };
+
   return (
-    <div className="rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-6 mt-2">
-      <h1 className="text-xl font-bold text-mexus-navy dark:text-white">{title}</h1>
-      <p className="text-xs text-mexus-muted dark:text-mexus-darkMuted mt-1">{subtitle}</p>
-    </div>
+    <ProtectedRoute>
+      <AppShell>
+        {React.isValidElement(children)
+          ? React.cloneElement(children, {
+              onOpenKyc: () => setKycOpen(true),
+              onOpenTransfer: handleOpenTransfer,
+              onNavigateTab: handleNavigateTab,
+              initialMode: transferMode,
+            })
+          : children}
+
+        <KycModal
+          isOpen={kycOpen}
+          onClose={() => setKycOpen(false)}
+          kycStatus={kycStatus}
+        />
+      </AppShell>
+    </ProtectedRoute>
   );
 }
 
@@ -33,67 +78,54 @@ export default function AppRoutes() {
       <Route
         path="/dashboard"
         element={
-          <ProtectedRoute>
-            <AppShell>
-              <Dashboard />
-            </AppShell>
-          </ProtectedRoute>
+          <ProtectedWorkspace>
+            <Dashboard />
+          </ProtectedWorkspace>
         }
       />
 
       <Route
         path="/transfers"
         element={
-          <ProtectedRoute>
-            <AppShell>
-              <SimpleTabPlaceholder
-                title="Transfers"
-                subtitle="Send money to Mexus accounts within your current tier limit."
-              />
-            </AppShell>
-          </ProtectedRoute>
+          <ProtectedWorkspace>
+            <TransferPage />
+          </ProtectedWorkspace>
         }
       />
 
       <Route
         path="/cards"
         element={
-          <ProtectedRoute>
-            <AppShell>
-              <SimpleTabPlaceholder
-                title="Mexus Cards"
-                subtitle="Manage virtual cards, freeze status, and spending controls."
-              />
-            </AppShell>
-          </ProtectedRoute>
+          <ProtectedWorkspace>
+            <CardPage />
+          </ProtectedWorkspace>
         }
       />
 
       <Route
         path="/history"
         element={
-          <ProtectedRoute>
-            <AppShell>
-              <SimpleTabPlaceholder
-                title="Transaction History"
-                subtitle="Filter transactions and export or email your statement."
-              />
-            </AppShell>
-          </ProtectedRoute>
+          <ProtectedWorkspace>
+            <HistoryPage />
+          </ProtectedWorkspace>
+        }
+      />
+
+      <Route
+        path="/support"
+        element={
+          <ProtectedWorkspace>
+            <SupportPage />
+          </ProtectedWorkspace>
         }
       />
 
       <Route
         path="/profile"
         element={
-          <ProtectedRoute>
-            <AppShell>
-              <SimpleTabPlaceholder
-                title="Profile & Settings"
-                subtitle="View KYC status, account limits, theme mode, and sign out."
-              />
-            </AppShell>
-          </ProtectedRoute>
+          <ProtectedWorkspace>
+            <ProfilePage />
+          </ProtectedWorkspace>
         }
       />
 

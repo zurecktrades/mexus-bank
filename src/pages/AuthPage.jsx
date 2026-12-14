@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
   Sun,
@@ -61,7 +62,6 @@ export default function AuthPage() {
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
 
-  // 'login' | 'signup' | 'forgot'
   const [mode, setMode] = useState("login");
   const [signupStep, setSignupStep] = useState(1);
   const [signupForm, setSignupForm] = useState(INITIAL_SIGNUP);
@@ -225,11 +225,11 @@ export default function AuthPage() {
 
       if (res.data?.session) {
         toast.success(
-          "Welcome to Mexus Bank! You can add a passkey anytime in your profile."
+          "Welcome to Mexus Bank! Your saved details will be pre-filled during KYC."
         );
       } else {
         const msg =
-          "Your Mexus Bank account has been created! Check your email to confirm your address, then sign in and add a passkey in your profile.";
+          "Your Mexus Bank account has been created! Check your email to confirm your address, then sign in and complete KYC.";
         setNotice(msg);
         toast.success("Account created! Please verify your email.");
         setLoginEmail(signupForm.email.trim().toLowerCase());
@@ -282,7 +282,9 @@ export default function AuthPage() {
   return (
     <div className="min-h-screen bg-mexus-background dark:bg-mexus-darkBg text-mexus-text dark:text-mexus-darkText flex flex-col justify-between px-4 py-6 transition-colors duration-200">
       <header className="max-w-md w-full mx-auto flex items-center justify-between">
-        <BrandLogo className="h-9 w-auto object-contain" alt="Mexus Bank" />
+        <Link to="/" className="inline-flex items-center">
+          <BrandLogo className="h-9 w-auto object-contain" alt="Mexus Bank" />
+        </Link>
         <button
           type="button"
           onClick={toggleTheme}
@@ -360,7 +362,7 @@ export default function AuthPage() {
                 {signupStep === 2 &&
                   "Enter your legal details exactly as they appear on your ID."}
                 {signupStep === 3 &&
-                  "Required for U.S. banking compliance and account records."}
+                  "Required for banking compliance and account records."}
                 {signupStep === 4 &&
                   "Final step—review your financial profile to open your account."}
               </p>
@@ -828,14 +830,6 @@ export default function AuthPage() {
                     </option>
                     <option value="$250,000+">$250,000+</option>
                   </select>
-                </div>
-
-                <div className="p-3 rounded-xl bg-mexus-light/70 dark:bg-mexus-blue/10 border border-mexus-blue/20 text-[11px] text-mexus-text dark:text-mexus-darkText leading-relaxed">
-                  New accounts start with a <strong>$2,500</strong> max balance
-                  and <strong>$500</strong> transfer cap. Complete KYC
-                  verification on the dashboard to unlock{" "}
-                  <strong className="text-mexus-blue">Unlimited</strong> limits,
-                  and enroll a passkey in your profile for one-tap sign-in.
                 </div>
               </>
             )}

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Send,
   Plus,
@@ -14,12 +14,24 @@ import {
   Copy,
   Check,
   RefreshCw,
+  Home,
+  MessageSquare,
+  User,
 } from "lucide-react";
 import BrandLogo from "../components/brand/BrandLogo";
 import { useAuthStore } from "../store/useAuthStore";
 import { useBankStore } from "../store/useBankStore";
 
+const NAV_ITEMS = [
+  { id: "dashboard", label: "Home", icon: Home },
+  { id: "transfers", label: "Transfers", icon: Send },
+  { id: "cards", label: "Cards", icon: CreditCard },
+  { id: "support", label: "Support", icon: MessageSquare },
+  { id: "profile", label: "Profile", icon: User },
+];
+
 export default function Dashboard({
+  activeTab = "dashboard",
   onOpenKyc,
   onOpenTransfer,
   onNavigateTab,
@@ -36,6 +48,15 @@ export default function Dashboard({
   const [hideBalance, setHideBalance] = useState(false);
   const [copiedAcc, setCopiedAcc] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  const accountNumber =
+    profile?.account_number || user?.user_metadata?.account_number || "";
+
+  useEffect(() => {
+    if (user?.id && !profile?.account_number && typeof fetchUserData === "function") {
+      fetchUserData(user.id);
+    }
+  }, [user?.id, profile?.account_number, fetchUserData]);
 
   const kycStatus = profile?.kyc_status || "unverified";
   const isUnlimited =
@@ -81,9 +102,9 @@ export default function Dashboard({
     .join("");
 
   const handleCopyAccount = async () => {
-    if (!profile?.account_number) return;
+    if (!accountNumber) return;
     try {
-      await navigator.clipboard.writeText(profile.account_number);
+      await navigator.clipboard.writeText(accountNumber);
       setCopiedAcc(true);
       setTimeout(() => setCopiedAcc(false), 1800);
     } catch {
@@ -94,14 +115,19 @@ export default function Dashboard({
   const handleRefresh = async () => {
     if (!user?.id) return;
     setRefreshing(true);
-    await Promise.all([fetchUserData(user.id), fetchTransactions(user.id)]);
+    await Promise.all([
+      typeof fetchUserData === "function" ? fetchUserData(user.id) : Promise.resolve(),
+      typeof fetchTransactions === "function"
+        ? fetchTransactions(user.id)
+        : Promise.resolve(),
+    ]);
     setRefreshing(false);
   };
 
   const recentTransactions = transactions.slice(0, 4);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-20">
       {/* Top App Bar */}
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -117,6 +143,15 @@ export default function Dashboard({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigateTab?.("support")}
+            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard text-xs font-semibold text-mexus-blue hover:border-mexus-blue transition cursor-pointer"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Chat &amp; Call</span>
+          </button>
+
           <button
             type="button"
             onClick={handleRefresh}
@@ -214,9 +249,9 @@ export default function Dashboard({
 
         <div className="mt-2 flex items-center gap-2">
           <span className="text-xs font-mono text-blue-100">
-            Acct: {profile?.account_number || "••••••••••"}
+            Acct: {accountNumber || "Loading..."}
           </span>
-          {profile?.account_number && (
+          {accountNumber && (
             <button
               type="button"
               onClick={handleCopyAccount}
@@ -262,7 +297,9 @@ export default function Dashboard({
       <section aria-label="Quick Actions" className="grid grid-cols-4 gap-2.5">
         <button
           type="button"
-          onClick={onOpenTransfer}
+          onClick={() =>
+            onOpenTransfer ? onOpenTransfer("send") : onNavigateTab?.("transfers")
+          }
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
@@ -273,7 +310,9 @@ export default function Dashboard({
 
         <button
           type="button"
-          onClick={() => onNavigateTab?.("transfers")}
+          onClick={() =>
+            onOpenTransfer ? onOpenTransfer("add") : onNavigateTab?.("transfers")
+          }
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
@@ -400,6 +439,33 @@ export default function Dashboard({
           </div>
         )}
       </section>
+
+      {/* Bottom Navigation Bar */}
+      <nav
+        aria-label="Primary Navigation"
+        className="fixed bottom-0 inset-x-0 z-30 border-t border-mexus-border dark:border-mexus-darkBorder bg-mexus-white/95 dark:bg-mexus-darkCard/95 backdrop-blur"
+      >
+        <div className="max-w-xl mx-auto grid grid-cols-5 px-2 py-1.5">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onNavigateTab?.(id)}
+                className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer ${
+                  isActive
+                    ? "text-mexus-blue bg-mexus-light/70 dark:bg-mexus-blue/15"
+                    : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
