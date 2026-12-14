@@ -5,6 +5,7 @@ import PublicRoute from "./PublicRoute";
 import AppShell from "../components/layout/AppShell";
 import AuthPage from "../pages/AuthPage";
 import Dashboard from "../pages/Dashboard";
+import LandingPage from "../pages/LandingPage";
 
 function SimpleTabPlaceholder({ title, subtitle }) {
   return (
@@ -18,7 +19,7 @@ function SimpleTabPlaceholder({ title, subtitle }) {
 export default function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/" element={<LandingPage />} />
 
       <Route
         path="/auth"
