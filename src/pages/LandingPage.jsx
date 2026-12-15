@@ -604,9 +604,6 @@ export default function LandingPage() {
           <div className="absolute -left-20 -top-32 h-72 w-72 rounded-full bg-mexus-blue/40 blur-3xl" />
           <div className="absolute -bottom-40 -right-10 h-80 w-80 rounded-full bg-sky-400/20 blur-3xl" />
           <div className="relative mx-auto max-w-2xl">
-            <span className="mx-auto mb-5 grid h-12 w-12 place-items-center rounded-2xl border border-white/15 bg-white/10">
-              <Sparkles size={22} />
-            </span>
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-blue-200">
               Make room for better banking
             </p>
@@ -697,12 +694,7 @@ export default function LandingPage() {
                 >
                   Sign in
                 </Link>
-                <Link
-                  to="/dashboard"
-                  className="text-sm text-mexus-muted transition hover:text-mexus-blue dark:text-mexus-darkMuted"
-                >
-                  Dashboard
-                </Link>
+               
               </div>
             </div>
 
@@ -715,8 +707,13 @@ export default function LandingPage() {
                 Here to help
               </div>
               <p className="mt-2 text-xs leading-6 text-mexus-muted dark:text-mexus-darkMuted">
-                Contact details can be added here when your support channel is
-                ready.
+                Mail us through{" "}
+                <a
+                  href="mailto:support@mexus.com"
+                  className="font-semibold text-mexus-blue hover:underline"
+                >
+                  support@mexusbank.com
+                </a>
               </p>
             </div>
           </div>
