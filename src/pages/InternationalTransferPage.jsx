@@ -23,7 +23,6 @@ const POPULAR_COUNTRIES = [
   "Canada",
   "Germany",
   "France",
-  "Nigeria",
   "South Africa",
   "United Arab Emirates",
   "Japan",

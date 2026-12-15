@@ -7,7 +7,7 @@ import {
   Globe,
   Repeat,
   ReceiptText,
-  FileText,
+  CreditCard,
   MessageSquare,
   Menu,
   X,
@@ -19,21 +19,26 @@ import { useBankStore } from "../../store/useBankStore";
 const PATH_TO_TAB = {
   "/dashboard": "home",
   "/transfers": "transfers",
+  "/transfers/international": "transfers",
   "/deposit": "home",
   "/cards": "cards",
   "/history": "history",
   "/profile": "profile",
   "/kyc": "profile",
+  "/support": "support",
 };
 
 const TAB_TO_PATH = {
   home: "/dashboard",
   transfers: "/transfers",
+  international: "/transfers/international",
+  wire: "/transfers/international",
   deposit: "/deposit",
   cards: "/cards",
   history: "/history",
   profile: "/profile",
   kyc: "/kyc",
+  support: "/support",
 };
 
 const MENU_ITEMS = [
@@ -60,15 +65,14 @@ const MENU_ITEMS = [
     key: "international-transfer",
     label: "International Transfer",
     icon: Globe,
-    to: "/transfers",
-    state: { mode: "wire" },
+    to: "/transfers/international",
   },
   {
     key: "internal-transfer",
     label: "Internal Transfer",
     icon: Repeat,
     to: "/transfers",
-    state: { mode: "local" },
+    state: { mode: "internal" },
   },
   {
     key: "transactions",
@@ -77,11 +81,16 @@ const MENU_ITEMS = [
     to: "/history",
   },
   {
-    key: "account-statement",
-    label: "Account Statement",
-    icon: FileText,
-    to: "/history",
-    state: { focusExport: true },
+    key: "cards",
+    label: "Cards",
+    icon: CreditCard,
+    to: "/cards",
+  },
+  {
+    key: "chat",
+    label: "Chat",
+    icon: MessageSquare,
+    to: "/support",
   },
 ];
 
@@ -157,8 +166,6 @@ export default function AppShell({ children }) {
             <Menu className="w-4 h-4 text-mexus-blue shrink-0" />
             <span>Menu</span>
           </button>
-
-         
         </div>
 
         {/* Main Page Content */}
@@ -168,7 +175,7 @@ export default function AppShell({ children }) {
                 onOpenKyc: () => navigate("/kyc"),
                 onOpenDeposit: () => navigate("/deposit"),
                 onOpenTransfer: () => navigate("/transfers"),
-                onOpenChat: () => navigate("/chat"),
+                onOpenChat: () => navigate("/support"),
                 onOpenMenu: () => setMenuOpen(true),
                 onNavigateTab: handleNavigate,
               })
@@ -215,7 +222,8 @@ export default function AppShell({ children }) {
               const Icon = item.icon;
               const isActive =
                 location.pathname === item.to &&
-                (!item.state?.mode || item.key === "local-transfer");
+                (!item.state?.mode ||
+                  location.state?.mode === item.state?.mode);
 
               return (
                 <button
