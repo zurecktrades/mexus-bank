@@ -8,8 +8,8 @@ import {
   Sun,
   Moon,
   ShieldCheck,
-  TrendingUp,
-  Layers,
+  Landmark,
+  Banknote,
   Fingerprint,
   Wifi,
   LockKeyhole,
@@ -26,28 +26,38 @@ import { useAuthStore } from "../store/useAuthStore";
 
 const OFFERINGS = [
   {
+    icon: Landmark,
+    title: "Mexus Bank Banking",
+    description:
+      "With our commitment to financial privacy, we aim to provide flexible and premium banking services tailored to your everyday needs.",
+    badgeClass: "bg-[#248A53] text-white",
+  },
+  {
+    icon: Globe2,
+    title: "Fully Encrypted",
+    description:
+      "Send local transfers and international wire transfers from anywhere in the world with the convenience of your mobile devices.",
+    badgeClass: "bg-[#E6B245] text-white",
+  },
+  {
+    icon: Banknote,
+    title: "Credit Advance",
+    description:
+      "Credit and limit upgrades are always accessible and extended to verified customers who meet our tier requirements.",
+    badgeClass: "bg-[#248A53] text-white",
+  },
+  {
     icon: ShieldCheck,
-    title: "Security Guarantee",
+    title: "Safe and Secure",
     description:
-      "Passkey sign-in, row-level access controls, and strict KYC limit enforcement keep your funds protected.",
-  },
-  {
-    icon: TrendingUp,
-    title: "Tiered Limit Growth",
-    description:
-      "Start with starter caps and complete quick verification to unlock unlimited balance and transfer flexibility.",
-  },
-  {
-    icon: Layers,
-    title: "Seamless Transfers",
-    description:
-      "Move money between Mexus accounts, manage cards, and export statements in a few clean taps.",
+      "All online banking transactions are highly encrypted and secure on independent cloud servers for complete protection.",
+    badgeClass: "bg-[#E6B245] text-white",
   },
 ];
 
 const BENEFITS = [
   "A clear view of your account activity",
-  "Convenient transfers and payments",
+  "Convenient local and international transfers",
   "Simple card and account management",
   "A banking experience that works across devices",
 ];
@@ -96,7 +106,6 @@ export default function LandingPage() {
         <div className="absolute top-1/3 -left-20 h-64 w-64 rounded-full bg-mexus-navy/10 dark:bg-mexus-blue/10 blur-3xl" />
       </div>
 
-      {/* Top Navigation */}
       {/* Top Navigation (Always Light / White Bar) */}
       <motion.header
         initial={{ opacity: 0, y: -10 }}
@@ -110,28 +119,16 @@ export default function LandingPage() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-mexus-muted">
-            <a
-              href="#offerings"
-              className="hover:text-mexus-navy transition"
-            >
+            <a href="#offerings" className="hover:text-mexus-navy transition">
               What we offer
             </a>
-            <a
-              href="#how-it-works"
-              className="hover:text-mexus-navy transition"
-            >
+            <a href="#how-it-works" className="hover:text-mexus-navy transition">
               How it works
             </a>
-            <a
-              href="#security"
-              className="hover:text-mexus-navy transition"
-            >
+            <a href="#security" className="hover:text-mexus-navy transition">
               Security
             </a>
-            <Link
-              to="/auth"
-              className="hover:text-mexus-navy transition"
-            >
+            <Link to="/auth" className="hover:text-mexus-navy transition">
               Open Account
             </Link>
           </nav>
@@ -160,7 +157,7 @@ export default function LandingPage() {
         </div>
       </motion.header>
 
-      {/* Hero Section (Preserved) */}
+      {/* Hero Section */}
       <main className="relative z-10 mx-auto max-w-6xl px-5 pt-6 pb-16 lg:pt-12 lg:pb-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
           {/* Left Column: Copy & Action */}
@@ -188,9 +185,9 @@ export default function LandingPage() {
               variants={itemVariants}
               className="max-w-md text-sm sm:text-base text-mexus-muted dark:text-mexus-darkMuted leading-relaxed"
             >
-              Manage your balance, send instant transfers, track clear tier
-              limits, and sign in effortlessly with passkeys in one focused
-              banking workspace.
+              Manage your balance, send local and international transfers, track
+              clear tier limits, and sign in effortlessly with passkeys in one
+              focused banking workspace.
             </motion.p>
 
             {/* Underlined CTA + Circular Arrow Button */}
@@ -278,7 +275,7 @@ export default function LandingPage() {
           </motion.div>
         </div>
 
-        {/* Lower Section: "What do we offer?" (Preserved) */}
+        {/* Lower Section: "What do we offer?" */}
         <section id="offerings" className="mt-16 sm:mt-20 pt-4">
           <motion.div
             initial={{ opacity: 0, y: 14 }}
@@ -297,27 +294,27 @@ export default function LandingPage() {
             initial="hidden"
             whileInView="visible"
             viewport={{ once: true, amount: 0.2 }}
-            className="grid grid-cols-1 md:grid-cols-3 gap-6"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6"
           >
-            {OFFERINGS.map(({ icon: Icon, title, description }) => (
+            {OFFERINGS.map(({ icon: Icon, title, description, badgeClass }) => (
               <motion.div
                 key={title}
                 variants={itemVariants}
                 whileHover={{ y: -4 }}
                 transition={{ type: "spring", stiffness: 350, damping: 25 }}
-                className="flex items-start gap-4 rounded-2xl p-4 bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder"
+                className="flex flex-col items-start rounded-2xl p-6 bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder shadow-sm"
               >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-mexus-blue/12 dark:bg-mexus-blue/20 text-mexus-blue">
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-2xl shadow-sm ${badgeClass}`}
+                >
                   <Icon className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-mexus-navy dark:text-white">
-                    {title}
-                  </h3>
-                  <p className="mt-1 text-xs text-mexus-muted dark:text-mexus-darkMuted leading-relaxed">
-                    {description}
-                  </p>
-                </div>
+                <h3 className="mt-6 text-lg font-bold leading-snug text-mexus-navy dark:text-white">
+                  {title}
+                </h3>
+                <p className="mt-3 text-xs text-mexus-muted dark:text-mexus-darkMuted leading-relaxed">
+                  {description}
+                </p>
               </motion.div>
             ))}
           </motion.div>
@@ -331,7 +328,7 @@ export default function LandingPage() {
             [LockKeyhole, "Account protection"],
             [Wallet, "Money management"],
             [CreditCard, "Card convenience"],
-            [Globe2, "Bank from anywhere"],
+            [Globe2, "Local & international transfers"],
           ].map(([Icon, label]) => (
             <div
               key={label}

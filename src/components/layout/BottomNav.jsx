@@ -1,11 +1,19 @@
 import React from "react";
-import { Home, Send, CreditCard, History, User } from "lucide-react";
+import {
+  Home,
+  Send,
+  CreditCard,
+  History,
+  User,
+  Headset,
+} from "lucide-react";
 
 const NAV_ITEMS = [
   { id: "home", label: "Home", icon: Home },
   { id: "transfers", label: "Transfers", icon: Send },
   { id: "cards", label: "Cards", icon: CreditCard },
   { id: "history", label: "History", icon: History },
+  { id: "support", label: "Support", icon: Headset },
   { id: "profile", label: "Profile", icon: User },
 ];
 
@@ -15,7 +23,7 @@ export default function BottomNav({ activeTab = "home", setActiveTab }) {
       aria-label="Mexus Bank Bottom Navigation"
       className="fixed bottom-0 inset-x-0 z-30 bg-mexus-white/95 dark:bg-mexus-darkCard/95 backdrop-blur-md border-t border-mexus-border dark:border-mexus-darkBorder shadow-[0_-4px_20px_rgba(7,27,73,0.05)] dark:shadow-none transition-colors duration-200"
     >
-      <div className="max-w-md mx-auto grid grid-cols-5 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-md sm:max-w-xl lg:max-w-4xl mx-auto grid grid-cols-6 px-2 sm:px-6 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
           const isActive = activeTab === id;
 
@@ -59,3 +67,26 @@ export default function BottomNav({ activeTab = "home", setActiveTab }) {
     </nav>
   );
 }
+
+const PATH_TO_TAB = {
+  "/dashboard": "home",
+  "/transfers": "transfers",
+  "/deposit": "home",
+  "/cards": "cards",
+  "/history": "history",
+  "/profile": "profile",
+  "/kyc": "profile",
+  "/chat": "support",
+};
+
+const TAB_TO_PATH = {
+  home: "/dashboard",
+  transfers: "/transfers",
+  deposit: "/deposit",
+  cards: "/cards",
+  history: "/history",
+  profile: "/profile",
+  kyc: "/kyc",
+  support: "/chat",
+  chat: "/chat",
+};

@@ -9,7 +9,6 @@ export const useBankStore = create((set, get) => ({
   error: null,
   lastReceipt: null,
 
-  // 1. Fetch user's incoming/outgoing transactions in memory
   fetchTransactions: async (userId) => {
     const uid = userId || useAuthStore.getState().user?.id;
     if (!uid) {
@@ -34,7 +33,6 @@ export const useBankStore = create((set, get) => ({
     set({ transactions: data || [], loadingTx: false });
   },
 
-  // 2. Submit deposit as 'pending' until admin approves it
   addMoney: async ({
     amount,
     method = "Deposit",
@@ -89,8 +87,7 @@ export const useBankStore = create((set, get) => ({
         `DEP-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
 
       const shortDesc =
-        description?.trim() ||
-        (method ? `Deposit (${method})` : "Deposit");
+        description?.trim() || (method ? `Deposit (${method})` : "Deposit");
 
       const { data: txRow, error: txErr } = await supabase
         .from("transactions")
@@ -130,7 +127,6 @@ export const useBankStore = create((set, get) => ({
     }
   },
 
-  // 3. Submit KYC application
   submitKyc: async (formData) => {
     set({ actionLoading: true, error: null });
 
@@ -170,37 +166,105 @@ export const useBankStore = create((set, get) => ({
     }
   },
 
-  // 4. Transfer funds
-  sendTransfer: async ({ recipientAccountNumber, amount, note }) => {
+  sendTransfer: async ({
+    transferType = "local", // 'internal' | 'local' | 'wire' | 'international'
+    recipientUserId,
+    recipientAccountNumber,
+    recipientName,
+    bankName,
+    amount,
+    description,
+    note,
+    authMethod = "pin",
+    pin,
+    passkeyVerified = false,
+  }) => {
     set({ actionLoading: true, error: null, lastReceipt: null });
 
     try {
-      const cleanAccount = recipientAccountNumber?.trim();
-      const numericAmount = Number(amount);
-
-      if (!cleanAccount) {
-        throw new Error("Recipient account number is required.");
+      const authState = useAuthStore.getState();
+      const uid = authState.user?.id;
+      if (!uid) {
+        throw new Error("You must be signed in to send a transfer.");
       }
+
+      const numericAmount = Number(amount);
       if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
         throw new Error("Enter a valid transfer amount greater than $0.00.");
       }
 
-      const { data, error } = await supabase.rpc("transfer_funds", {
-        recipient_acc_num: cleanAccount,
-        transfer_amount: numericAmount,
-        note: (note?.trim() || "Withdrawal").slice(0, 80),
-      });
+      const normalizedType =
+        transferType === "internal"
+          ? "internal"
+          : transferType === "wire" || transferType === "international"
+          ? "wire"
+          : "local";
+
+      const resolvedDescription =
+        normalizedType === "internal"
+          ? (recipientName || description || note || "Mexus Member")
+              .trim()
+              .slice(0, 80)
+          : normalizedType === "wire"
+          ? "Wire Transfer"
+          : "Bank Transfer";
+
+      const { data, error } = await supabase.functions.invoke(
+        "execute-transfer",
+        {
+          body: {
+            transferType: normalizedType,
+            recipientUserId,
+            recipientAccountNumber: recipientAccountNumber?.trim() || undefined,
+            recipientName: recipientName?.trim() || undefined,
+            bankName: bankName?.trim() || undefined,
+            amount: numericAmount,
+            description: resolvedDescription,
+            authMethod,
+            pin,
+            passkeyVerified,
+          },
+        }
+      );
 
       if (error) throw error;
+      if (data && data.success === false) {
+        throw new Error(data.error || "Transfer could not be completed.");
+      }
 
-      const uid = useAuthStore.getState().user?.id;
+      const txRecord = data?.data || null;
+      const finalStatus =
+        txRecord?.status ||
+        (normalizedType === "internal" ? "completed" : "pending");
+
+      // Immediately reflect updated sender balance in auth store when completed
+      if (
+        finalStatus === "completed" &&
+        typeof data?.senderBalance === "number" &&
+        authState.account
+      ) {
+        useAuthStore.setState({
+          account: {
+            ...authState.account,
+            balance: data.senderBalance,
+          },
+        });
+      }
+
       await Promise.all([
-        useAuthStore.getState().fetchUserData(uid),
+        authState.fetchUserData?.(uid),
         get().fetchTransactions(uid),
       ]);
 
-      set({ actionLoading: false, lastReceipt: data });
-      return { success: true, data };
+      const receipt = {
+        ...(txRecord || {}),
+        amount: numericAmount,
+        status: finalStatus,
+        description: txRecord?.description || resolvedDescription,
+      };
+
+      set({ actionLoading: false, lastReceipt: receipt });
+      return { success: true, data: receipt };
     } catch (err) {
       const message = err?.message || "Transfer could not be completed.";
       set({ error: message, actionLoading: false });

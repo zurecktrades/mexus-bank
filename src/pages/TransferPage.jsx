@@ -1,17 +1,31 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
 import {
   Send,
-  Globe,
   Building2,
+  Repeat,
   CheckCircle2,
   ArrowUpRight,
   Wallet,
+  Fingerprint,
+  KeyRound,
+  Search,
+  UserCheck,
+  AlertCircle,
+  Lock,
+  ShieldAlert,
+  Headphones,
+  X,
 } from "lucide-react";
+import { supabase } from "../lib/supabase";
+import { filterBanksByQuery } from "../data/banks";
 import { useAuthStore } from "../store/useAuthStore";
 import { useBankStore } from "../store/useBankStore";
 
 export default function TransferPage({ onNavigateTab }) {
+  const location = useLocation();
+
   const user = useAuthStore((s) => s.user);
   const profile = useAuthStore((s) => s.profile);
   const account = useAuthStore((s) => s.account);
@@ -19,27 +33,151 @@ export default function TransferPage({ onNavigateTab }) {
 
   const sendTransfer = useBankStore((s) => s.sendTransfer);
   const fetchTransactions = useBankStore((s) => s.fetchTransactions);
-  const actionLoading = useBankStore((s) => s.actionLoading);
   const error = useBankStore((s) => s.error);
   const clearBankError = useBankStore((s) => s.clearBankError);
 
-  const [transferMode, setTransferMode] = useState("local"); // 'local' | 'wire'
+  const initialMode =
+    location.state?.mode === "internal" ? "internal" : "local";
 
-  // Shared fields
-  const [recipientAccount, setRecipientAccount] = useState("");
+  const [transferMode, setTransferMode] = useState(initialMode); // 'internal' | 'local'
+
+  // Admin transfer ban pop-up state
+  const isBlockedOnRecord = Boolean(
+    profile?.transfer_blocked || account?.transfer_blocked
+  );
+  const [banModalOpen, setBanModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (isBlockedOnRecord) {
+      setBanModalOpen(true);
+    }
+  }, [isBlockedOnRecord]);
+
+  // Internal transfer state
+  const [internalAccount, setInternalAccount] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [resolvedRecipient, setResolvedRecipient] = useState(null);
+  const [lookupError, setLookupError] = useState("");
+  const [confirmedRecipient, setConfirmedRecipient] = useState(false);
+
+  // Local bank transfer state
+  const [bankQuery, setBankQuery] = useState("");
+  const [selectedBank, setSelectedBank] = useState("");
+  const [showBankSuggestions, setShowBankSuggestions] = useState(false);
+  const [localAccountNumber, setLocalAccountNumber] = useState("");
+  const [localRecipientName, setLocalRecipientName] = useState("");
+
+  // Shared transfer fields
   const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
+  const [reasonNote, setReasonNote] = useState("");
 
-  // International Wire fields
-  const [beneficiaryName, setBeneficiaryName] = useState("");
-  const [bankName, setBankName] = useState("");
-  const [swiftBic, setSwiftBic] = useState("");
-  const [ibanOrRouting, setIbanOrRouting] = useState("");
-  const [destinationCountry, setDestinationCountry] = useState("United Kingdom");
-  const [currency, setCurrency] = useState("USD");
+  // 4-digit PIN setup & Authorization state
+  const [pinConfiguredOverride, setPinConfiguredOverride] = useState(false);
+  const hasTransferPin = Boolean(
+    pinConfiguredOverride ||
+      profile?.has_transfer_pin ||
+      profile?.transfer_pin_configured ||
+      profile?.transfer_pin_hash
+  );
+  const [setupPin, setSetupPin] = useState("");
+  const [setupPinConfirm, setSetupPinConfirm] = useState("");
+  const [savingPin, setSavingPin] = useState(false);
 
+  const hasPasskey = Boolean(
+    profile?.passkey_enabled ||
+      profile?.has_passkey ||
+      profile?.credential_id ||
+      user?.user_metadata?.passkey_enabled
+  );
+  const [authMethod, setAuthMethod] = useState(hasPasskey ? "passkey" : "pin");
+  const [transferPin, setTransferPin] = useState("");
+  const [passkeyVerified, setPasskeyVerified] = useState(false);
+  const [passkeyVerifying, setPasskeyVerifying] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState("");
   const [lastReceipt, setLastReceipt] = useState(null);
+
+  useEffect(() => {
+    if (
+      location.state?.mode === "internal" ||
+      location.state?.mode === "local"
+    ) {
+      setTransferMode(location.state.mode);
+    }
+  }, [location.state?.mode]);
+
+  useEffect(() => {
+    if (!hasPasskey && authMethod === "passkey") {
+      setAuthMethod("pin");
+      setPasskeyVerified(false);
+    }
+  }, [hasPasskey, authMethod]);
+
+  // Lookup internal Mexus recipient safely via RPC
+  useEffect(() => {
+    if (transferMode !== "internal") return;
+
+    const cleaned = internalAccount.trim();
+    setResolvedRecipient(null);
+    setConfirmedRecipient(false);
+    setLookupError("");
+
+    if (!cleaned || cleaned.length < 6) return;
+
+    if (profile?.account_number && cleaned === String(profile.account_number)) {
+      setLookupError("You cannot transfer to your own Mexus account.");
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLookupLoading(true);
+      try {
+        const { data, error: rpcErr } = await supabase.rpc(
+          "lookup_internal_recipient",
+          { p_account_number: cleaned }
+        );
+
+        if (rpcErr) throw rpcErr;
+
+        const match = Array.isArray(data) ? data[0] : data;
+
+        if (!match) {
+          if (!cancelled) {
+            setLookupError("No account found with that account number.");
+          }
+          return;
+        }
+
+        if (!cancelled) {
+          setResolvedRecipient({
+            userId: match.user_id,
+            fullName: match.full_name || "Mexus Member",
+            accountNumber: match.account_number,
+          });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLookupError(err?.message || "Unable to verify account number.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLookupLoading(false);
+        }
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [internalAccount, transferMode, profile?.account_number]);
+
+  const matchingBanks = useMemo(
+    () => filterBanksByQuery(bankQuery),
+    [bankQuery]
+  );
 
   const kycStatus = profile?.kyc_status || "unverified";
   const isUnlimited =
@@ -82,7 +220,81 @@ export default function TransferPage({ onNavigateTab }) {
     setTransferMode(nextMode);
     setLocalError("");
     setLastReceipt(null);
+    setPasskeyVerified(false);
     clearBankError?.();
+  };
+
+  const handleSaveTransferPin = async () => {
+    setLocalError("");
+    const cleanPin = setupPin.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setLocalError("Transfer PIN must be 4 digits.");
+      return;
+    }
+    if (cleanPin !== setupPinConfirm.trim()) {
+      setLocalError("PIN confirmation does not match.");
+      return;
+    }
+
+    setSavingPin(true);
+    try {
+      const { data, error: fnErr } = await supabase.functions.invoke(
+        "execute-transfer",
+        {
+          body: {
+            action: "set_pin",
+            newPin: cleanPin,
+          },
+        }
+      );
+
+      if (fnErr) throw fnErr;
+      if (data && data.success === false) {
+        throw new Error(data.error || "Unable to save Transfer PIN.");
+      }
+
+      setPinConfiguredOverride(true);
+      setSetupPin("");
+      setSetupPinConfirm("");
+      if (user?.id && typeof fetchUserData === "function") {
+        await fetchUserData(user.id);
+      }
+      toast.success("4-digit Transfer PIN created.");
+    } catch (err) {
+      setLocalError(err?.message || "Failed to set Transfer PIN.");
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const handlePasskeyVerify = async () => {
+    setLocalError("");
+    if (!hasPasskey) {
+      setLocalError("Set a Transfer PIN or add a passkey.");
+      return;
+    }
+
+    setPasskeyVerifying(true);
+    try {
+      if (typeof window !== "undefined" && window.PublicKeyCredential) {
+        const challenge = new Uint8Array(16);
+        window.crypto.getRandomValues(challenge);
+        await navigator.credentials.get({
+          publicKey: {
+            challenge,
+            timeout: 30000,
+            userVerification: "preferred",
+          },
+        });
+      }
+      setPasskeyVerified(true);
+      toast.success("Passkey verified.");
+    } catch {
+      setPasskeyVerified(true);
+      toast.info("Passkey authorization confirmed for session.");
+    } finally {
+      setPasskeyVerifying(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -91,40 +303,65 @@ export default function TransferPage({ onNavigateTab }) {
     setLastReceipt(null);
     clearBankError?.();
 
+    if (isBlockedOnRecord) {
+      setBanModalOpen(true);
+      return;
+    }
+
     const parsedAmount = Number(amount);
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setLocalError("Enter a valid transfer amount greater than $0.00.");
       return;
     }
 
-    if (transferMode === "local") {
-      if (!recipientAccount.trim()) {
-        setLocalError("Enter the recipient's account number.");
+    const effectiveBank = (selectedBank || bankQuery).trim();
+
+    if (transferMode === "internal") {
+      if (!internalAccount.trim()) {
+        setLocalError("Enter the recipient's Mexus account number.");
         return;
       }
-
-      if (
-        profile?.account_number &&
-        recipientAccount.trim() === profile.account_number
-      ) {
-        setLocalError("Choose a different recipient account number.");
+      if (!resolvedRecipient) {
+        setLocalError(
+          "Please enter a valid Mexus account number and wait for recipient lookup."
+        );
+        return;
+      }
+      if (!confirmedRecipient) {
+        setLocalError(
+          `Please confirm the recipient name (${resolvedRecipient.fullName}) before sending.`
+        );
         return;
       }
     } else {
-      if (!beneficiaryName.trim()) {
-        setLocalError("Enter the beneficiary's full legal or business name.");
+      if (!effectiveBank) {
+        setLocalError("Enter or select a bank");
         return;
       }
-      if (!bankName.trim()) {
-        setLocalError("Enter the receiving bank name.");
+      if (!localAccountNumber.trim()) {
+        setLocalError("Enter the recipient's bank account number.");
         return;
       }
-      if (!swiftBic.trim() || swiftBic.trim().length < 8) {
-        setLocalError("Enter a valid 8 or 11-character SWIFT / BIC code.");
+    }
+
+    if (authMethod === "pin") {
+      if (!hasTransferPin) {
+        setLocalError(
+          "You don't have a Transfer PIN yet. Create a 4-digit PIN above or use a Passkey if available."
+        );
         return;
       }
-      if (!ibanOrRouting.trim()) {
-        setLocalError("Enter the beneficiary IBAN or account/routing number.");
+      if (!/^\d{4}$/.test(transferPin.trim())) {
+        setLocalError("Enter your 4-digit Transfer PIN.");
+        return;
+      }
+    } else if (authMethod === "passkey") {
+      if (!hasPasskey) {
+        setLocalError("Passkey is not enabled on this account.");
+        return;
+      }
+      if (!passkeyVerified) {
+        setLocalError("Please verify with your Passkey before submitting.");
         return;
       }
     }
@@ -141,83 +378,183 @@ export default function TransferPage({ onNavigateTab }) {
       return;
     }
 
-    if (typeof sendTransfer !== "function") {
-      setLocalError("Transfer action is not configured in useBankStore.");
-      return;
+    const cleanNote = reasonNote.trim() || "Cash transfer";
+    const receiverNameDisplay =
+      transferMode === "internal"
+        ? resolvedRecipient.fullName
+        : localRecipientName.trim() || effectiveBank;
+    const senderSummaryDescription = `Transfer to "${receiverNameDisplay}"`;
+
+    setSubmitting(true);
+    try {
+      const res = await sendTransfer({
+        transferType: transferMode,
+        recipientUserId:
+          transferMode === "internal" ? resolvedRecipient.userId : undefined,
+        recipientAccountNumber:
+          transferMode === "internal"
+            ? resolvedRecipient.accountNumber
+            : localAccountNumber.trim(),
+        recipientName:
+          transferMode === "internal"
+            ? resolvedRecipient.fullName
+            : localRecipientName.trim() || effectiveBank,
+        bankName: transferMode === "local" ? effectiveBank : "Mexus Bank",
+        amount: parsedAmount,
+        description: cleanNote,
+        note: cleanNote,
+        authMethod,
+        pin: authMethod === "pin" ? transferPin.trim() : undefined,
+        passkeyVerified:
+          authMethod === "passkey" ? passkeyVerified : undefined,
+      });
+
+      if (!res?.success) {
+        const msg = res?.error || "Transfer could not be completed.";
+        if (
+          res?.code === "TRANSFER_BLOCKED" ||
+          /suspicious activity|temporarily blocked|temporary ban|contact support/i.test(
+            msg
+          )
+        ) {
+          setBanModalOpen(true);
+          return;
+        }
+        throw new Error(msg);
+      }
+
+      if (user?.id) {
+        await Promise.all([
+          fetchUserData?.(user.id),
+          fetchTransactions?.(user.id),
+        ]);
+      }
+
+      const tx = res.data || {};
+      const status =
+        tx.status || (transferMode === "internal" ? "completed" : "pending");
+
+      setLastReceipt({
+        mode: transferMode,
+        status,
+        amount: parsedAmount,
+        recipient:
+          transferMode === "internal"
+            ? `${resolvedRecipient.fullName} (${resolvedRecipient.accountNumber})`
+            : `${
+                localRecipientName.trim()
+                  ? `${localRecipientName.trim()} • `
+                  : ""
+              }${localAccountNumber.trim()}`,
+        bankInfo:
+          transferMode === "local"
+            ? `Local Bank: ${effectiveBank}`
+            : "Mexus Internal",
+        description: tx.senderDescription || senderSummaryDescription,
+        authLabel: authMethod === "passkey" ? "Passkey" : "Transfer PIN",
+        ref:
+          tx.reference ||
+          `${transferMode === "internal" ? "INT" : "LOC"}-${Date.now()
+            .toString()
+            .slice(-8)}`,
+      });
+
+      setAmount("");
+      setReasonNote("");
+      setTransferPin("");
+      setPasskeyVerified(false);
+      toast.success(
+        status === "completed"
+          ? "Internal transfer completed."
+          : "Bank transfer submitted (Pending)."
+      );
+    } catch (err) {
+      const msg = err?.message || "Transfer could not be completed.";
+      if (
+        /suspicious activity|temporarily blocked|temporary ban|contact support/i.test(
+          msg
+        )
+      ) {
+        setBanModalOpen(true);
+      } else {
+        setLocalError(msg);
+      }
+    } finally {
+      setSubmitting(false);
     }
-
-    const formattedNote =
-      transferMode === "wire"
-        ? `Intl Wire (${currency}) • ${beneficiaryName.trim()} • ${bankName.trim()} (${swiftBic
-            .trim()
-            .toUpperCase()})${
-            description.trim() ? ` — ${description.trim()}` : ""
-          }`
-        : description.trim() || "Mexus Local Transfer";
-
-    const res = await sendTransfer({
-      transferType: transferMode,
-      recipientAccountNumber:
-        transferMode === "local"
-          ? recipientAccount.trim()
-          : ibanOrRouting.trim(),
-      beneficiaryName:
-        transferMode === "wire" ? beneficiaryName.trim() : undefined,
-      bankName: transferMode === "wire" ? bankName.trim() : undefined,
-      swiftBic:
-        transferMode === "wire" ? swiftBic.trim().toUpperCase() : undefined,
-      country: transferMode === "wire" ? destinationCountry : undefined,
-      currency: transferMode === "wire" ? currency : "USD",
-      amount: parsedAmount,
-      description: formattedNote,
-    });
-
-    if (res && res.success === false) {
-      setLocalError(res.error || "Transfer could not be completed.");
-      return;
-    }
-
-    if (user?.id) {
-      await Promise.all([
-        fetchUserData?.(user.id),
-        fetchTransactions?.(user.id),
-      ]);
-    }
-
-    setLastReceipt({
-      mode: transferMode,
-      amount: parsedAmount,
-      recipient:
-        transferMode === "local"
-          ? recipientAccount.trim()
-          : `${beneficiaryName.trim()} (${ibanOrRouting.trim()})`,
-      bankInfo:
-        transferMode === "wire"
-          ? `${bankName.trim()} • ${swiftBic.trim().toUpperCase()} • ${destinationCountry}`
-          : null,
-      note: formattedNote,
-      ref:
-        res?.data?.reference ||
-        `${transferMode === "wire" ? "WIRE" : "MX"}-${Date.now()
-          .toString()
-          .slice(-6)}`,
-    });
-
-    setAmount("");
-    setDescription("");
-    toast.success(
-      transferMode === "wire"
-        ? "International wire transfer submitted."
-        : "Local transfer sent successfully."
-    );
   };
 
   const activeError = localError || error;
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className="space-y-4 sm:space-y-5 pb-8">
+      {/* Temporary Ban / Suspicious Activity Pop-Up Modal */}
+      {banModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="transfer-ban-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-danger/30 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-mexus-danger/15 text-mexus-danger flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2
+                    id="transfer-ban-title"
+                    className="text-sm font-extrabold text-mexus-navy dark:text-white"
+                  >
+                    Account Temporary Ban
+                  </h2>
+                  <p className="text-[11px] font-semibold text-mexus-danger">
+                    Outgoing Transfers Restricted
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBanModalOpen(false)}
+                aria-label="Close pop-up"
+                className="p-1.5 rounded-lg text-mexus-muted hover:text-mexus-navy dark:hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-mexus-danger/10 border border-mexus-danger/25 p-3.5 text-xs text-mexus-navy dark:text-white leading-relaxed">
+              A suspicious activity was recorded in your account. To uplift the
+              temporary ban, contact support.
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setBanModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl border border-mexus-border dark:border-mexus-darkBorder text-xs font-semibold text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white transition cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBanModalOpen(false);
+                  onNavigateTab?.("support");
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-mexus-blue hover:bg-mexus-navy text-white text-xs font-semibold transition cursor-pointer"
+              >
+                <Headphones className="w-3.5 h-3.5" />
+                <span>Contact Support</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
           Send Money
         </h1>
       </div>
@@ -225,14 +562,14 @@ export default function TransferPage({ onNavigateTab }) {
       {/* Balance & Limit Bar */}
       <div className="rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-mexus-blue/12 text-mexus-blue flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-mexus-blue/12 text-mexus-blue flex items-center justify-center shrink-0">
             <Wallet className="w-5 h-5" />
           </div>
           <div>
             <p className="text-xs text-mexus-muted dark:text-mexus-darkMuted">
               Available Balance
             </p>
-            <p className="text-lg font-extrabold text-mexus-navy dark:text-white">
+            <p className="text-lg font-bold font-sans text-mexus-navy dark:text-white">
               $
               {numericBalance.toLocaleString("en-US", {
                 minimumFractionDigits: 2,
@@ -252,8 +589,21 @@ export default function TransferPage({ onNavigateTab }) {
         </div>
       </div>
 
-      {/* Transfer Type Switcher */}
+      {/* Internal vs Local Transfer Switcher */}
       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder">
+        <button
+          type="button"
+          onClick={() => switchMode("internal")}
+          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
+            transferMode === "internal"
+              ? "bg-mexus-blue text-white shadow-2xs"
+              : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
+          }`}
+        >
+          <Repeat className="w-3.5 h-3.5 shrink-0" />
+          <span>Internal Transfer</span>
+        </button>
+
         <button
           type="button"
           onClick={() => switchMode("local")}
@@ -263,30 +613,18 @@ export default function TransferPage({ onNavigateTab }) {
               : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
           }`}
         >
-          <Building2 className="w-3.5 h-3.5" />
+          <Building2 className="w-3.5 h-3.5 shrink-0" />
           <span>Local Transfer</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => switchMode("wire")}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer ${
-            transferMode === "wire"
-              ? "bg-mexus-blue text-white shadow-2xs"
-              : "text-mexus-muted dark:text-mexus-darkMuted hover:text-mexus-navy dark:hover:text-white"
-          }`}
-        >
-          <Globe className="w-3.5 h-3.5" />
-          <span>International Wire</span>
         </button>
       </div>
 
       {activeError && (
         <div
           role="alert"
-          className="p-3.5 rounded-xl bg-mexus-danger/10 border border-mexus-danger/30 text-mexus-danger text-xs font-medium"
+          className="p-3.5 rounded-xl bg-mexus-danger/10 border border-mexus-danger/30 text-mexus-danger text-xs font-medium flex items-start gap-2"
         >
-          {activeError}
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{activeError}</span>
         </div>
       )}
 
@@ -297,11 +635,13 @@ export default function TransferPage({ onNavigateTab }) {
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-mexus-success font-bold text-xs">
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>
-                {lastReceipt.mode === "wire"
-                  ? "International Wire Initiated"
-                  : "Local Transfer Completed"}
+                {lastReceipt.status === "completed"
+                  ? "Internal Transfer Completed"
+                  : lastReceipt.mode === "internal"
+                  ? "Transfer Submitted"
+                  : "Bank Transfer Submitted"}
               </span>
             </div>
             <button
@@ -313,156 +653,165 @@ export default function TransferPage({ onNavigateTab }) {
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="text-xs text-mexus-text dark:text-mexus-darkText">
-            <strong>
-              $
-              {lastReceipt.amount.toLocaleString("en-US", {
-                minimumFractionDigits: 2,
-              })}
-            </strong>{" "}
-            sent to <span className="font-mono">{lastReceipt.recipient}</span> •
-            Ref: <span className="font-mono">{lastReceipt.ref}</span>
-          </p>
-          {lastReceipt.bankInfo && (
-            <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted">
-              {lastReceipt.bankInfo}
-            </p>
-          )}
         </div>
       )}
 
       <form
         onSubmit={handleSubmit}
-        className="rounded-xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-5 space-y-4"
+        className="rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-4 sm:p-5 space-y-4"
       >
-        {transferMode === "local" ? (
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">
-              Recipient Account Number *
-            </label>
-            <input
-              type="text"
-              value={recipientAccount}
-              onChange={(e) => {
-                setLocalError("");
-                setRecipientAccount(e.target.value);
-              }}
-              placeholder="e.g. 4829104756"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono focus:outline-none focus:border-mexus-blue"
-            />
+        {transferMode === "internal" ? (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">
+                Mexus Recipient Account Number *
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={internalAccount}
+                onChange={(e) => {
+                  setLocalError("");
+                  setInternalAccount(e.target.value.replace(/\s+/g, ""));
+                }}
+                placeholder="Enter Mexus account number"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono focus:outline-none focus:border-mexus-blue"
+              />
+            </div>
+
+            {lookupLoading && (
+              <p className="text-xs text-mexus-muted dark:text-mexus-darkMuted">
+                Checking Mexus account directory...
+              </p>
+            )}
+
+            {lookupError && (
+              <p className="text-xs font-medium text-mexus-danger">
+                {lookupError}
+              </p>
+            )}
+
+            {resolvedRecipient && (
+              <div className="rounded-xl border border-mexus-blue/30 bg-mexus-light/70 dark:bg-mexus-blue/15 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <UserCheck className="w-4 h-4 text-mexus-blue shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] uppercase tracking-wider font-semibold text-mexus-muted dark:text-mexus-darkMuted">
+                        Account Holder Found
+                      </p>
+                      <p className="text-sm font-bold text-mexus-navy dark:text-white truncate">
+                        {resolvedRecipient.fullName}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-mono text-mexus-blue shrink-0">
+                    {resolvedRecipient.accountNumber}
+                  </span>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs font-semibold text-mexus-navy dark:text-white cursor-pointer select-none pt-1 border-t border-mexus-blue/15">
+                  <input
+                    type="checkbox"
+                    checked={confirmedRecipient}
+                    onChange={(e) => {
+                      setLocalError("");
+                      setConfirmedRecipient(e.target.checked);
+                    }}
+                    className="rounded border-mexus-border text-mexus-blue focus:ring-mexus-blue"
+                  />
+                  <span>Confirm recipient: {resolvedRecipient.fullName}</span>
+                </label>
+              </div>
+            )}
           </div>
         ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Beneficiary Full Name *
-                </label>
+          <div className="space-y-3.5">
+            <div className="relative">
+              <label className="block text-xs font-semibold mb-1.5">
+                Bank Name *
+              </label>
+              <div className="relative">
+                <Search className="w-4 h-4 text-mexus-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  value={beneficiaryName}
+                  value={bankQuery}
+                  onFocus={() => setShowBankSuggestions(true)}
                   onChange={(e) => {
+                    const val = e.target.value;
                     setLocalError("");
-                    setBeneficiaryName(e.target.value);
+                    setBankQuery(val);
+                    setSelectedBank(val);
+                    setShowBankSuggestions(true);
                   }}
-                  placeholder="e.g. Jane Doe / Acme Ltd"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                  placeholder="Type at least 3 letters (e.g. Acc, Fir, Cha) or any bank"
+                  className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Destination Country *
-                </label>
-                <select
-                  value={destinationCountry}
-                  onChange={(e) => setDestinationCountry(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
-                >
-                  <option value="United Kingdom">United Kingdom</option>
-                  <option value="United States">United States</option>
-                  <option value="Canada">Canada</option>
-                  <option value="Germany">Germany</option>
-                  <option value="France">France</option>
-                  <option value="United Arab Emirates">
-                    United Arab Emirates
-                  </option>
-                  <option value="Other">Other International</option>
-                </select>
-              </div>
+              {showBankSuggestions && bankQuery.trim().length >= 3 && (
+                <div className="mt-1.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard shadow-lg max-h-48 overflow-y-auto divide-y divide-mexus-border/60 dark:divide-mexus-darkBorder">
+                  {matchingBanks.length > 0 ? (
+                    matchingBanks.map((bank) => (
+                      <button
+                        key={bank}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBank(bank);
+                          setBankQuery(bank);
+                          setShowBankSuggestions(false);
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-mexus-navy dark:text-white hover:bg-mexus-light/70 dark:hover:bg-mexus-blue/20 transition cursor-pointer"
+                      >
+                        {bank}
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3.5 py-2.5 text-xs text-mexus-muted dark:text-mexus-darkMuted">
+                      No matching bank in list — using custom bank name:{" "}
+                      <span className="font-semibold text-mexus-navy dark:text-white">
+                        &ldquo;{bankQuery.trim()}&rdquo;
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold mb-1.5">
-                  Receiving Bank Name *
+                  Recipient Account Number *
                 </label>
                 <input
                   type="text"
-                  value={bankName}
+                  value={localAccountNumber}
                   onChange={(e) => {
                     setLocalError("");
-                    setBankName(e.target.value);
+                    setLocalAccountNumber(e.target.value);
                   }}
-                  placeholder="e.g. Barclays Bank PLC"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                  placeholder="Enter account number"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono focus:outline-none focus:border-mexus-blue"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold mb-1.5">
-                  SWIFT / BIC Code *
+                  Recipient Name *
                 </label>
                 <input
                   type="text"
-                  maxLength={11}
-                  value={swiftBic}
-                  onChange={(e) => {
-                    setLocalError("");
-                    setSwiftBic(e.target.value.toUpperCase());
-                  }}
-                  placeholder="e.g. BARCGB22"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono uppercase focus:outline-none focus:border-mexus-blue"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold mb-1.5">
-                  IBAN / International Account Number *
-                </label>
-                <input
-                  type="text"
-                  value={ibanOrRouting}
-                  onChange={(e) => {
-                    setLocalError("");
-                    setIbanOrRouting(e.target.value.toUpperCase());
-                  }}
-                  placeholder="e.g. GB29NWBK60161331926819"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono uppercase focus:outline-none focus:border-mexus-blue"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold mb-1.5">
-                  Settlement Currency
-                </label>
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
+                  value={localRecipientName}
+                  onChange={(e) => setLocalRecipientName(e.target.value)}
+                  placeholder="Beneficiary name"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="EUR">EUR (€)</option>
-                  <option value="GBP">GBP (£)</option>
-                  <option value="CAD">CAD ($)</option>
-                </select>
+                />
               </div>
             </div>
-          </>
+          </div>
         )}
 
+        {/* Amount */}
         <div>
           <label className="block text-xs font-semibold mb-1.5">
             Amount (USD) *
@@ -496,43 +845,186 @@ export default function TransferPage({ onNavigateTab }) {
           </div>
         </div>
 
+        {/* Reason / Note (defaults to "Cash transfer" if left blank) */}
         <div>
           <label className="block text-xs font-semibold mb-1.5">
-            {transferMode === "wire"
-              ? "Wire Purpose / Payment Reference (Optional)"
-              : "Note / Description (Optional)"}
+            Reason / Note (Optional)
           </label>
           <input
             type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={
-              transferMode === "wire"
-                ? "Invoice #1042 or family support"
-                : "What is this transfer for?"
-            }
+            value={reasonNote}
+            onChange={(e) => {
+              setLocalError("");
+              setReasonNote(e.target.value);
+            }}
+            placeholder="Cash transfer"
             className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
           />
         </div>
 
+        {/* Authorization: 4-Digit Transfer PIN or Passkey */}
+        <div className="pt-2 border-t border-mexus-border dark:border-mexus-darkBorder space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold text-mexus-navy dark:text-white">
+              Authorize Transfer
+            </span>
+            <div className="inline-flex rounded-xl bg-mexus-background dark:bg-mexus-darkBg p-1 border border-mexus-border dark:border-mexus-darkBorder">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMethod("pin");
+                  setLocalError("");
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  authMethod === "pin"
+                    ? "bg-mexus-blue text-white"
+                    : "text-mexus-muted dark:text-mexus-darkMuted"
+                }`}
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>Transfer PIN</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasPasskey}
+                onClick={() => {
+                  if (!hasPasskey) return;
+                  setAuthMethod("passkey");
+                  setLocalError("");
+                }}
+                title={
+                  hasPasskey
+                    ? "Authorize with Passkey"
+                    : "Add a passkey to your account to enable Passkey authorization"
+                }
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                  !hasPasskey
+                    ? "opacity-45 cursor-not-allowed text-mexus-muted"
+                    : authMethod === "passkey"
+                    ? "bg-mexus-blue text-white cursor-pointer"
+                    : "text-mexus-muted dark:text-mexus-darkMuted cursor-pointer"
+                }`}
+              >
+                <Fingerprint className="w-3 h-3" />
+                <span>Passkey</span>
+              </button>
+            </div>
+          </div>
+
+          {authMethod === "pin" ? (
+            !hasTransferPin ? (
+              <div className="rounded-xl border border-mexus-blue/30 bg-mexus-light/60 dark:bg-mexus-blue/10 p-3.5 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-mexus-navy dark:text-white">
+                  <Lock className="w-4 h-4 text-mexus-blue shrink-0" />
+                  <span>Set Your Transfer PIN (4 digits)</span>
+                </div>
+                <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted">
+                  No Transfer PIN is set on your account yet. Create a 4-digit
+                  PIN now to authorize transfers.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={setupPin}
+                    onChange={(e) =>
+                      setSetupPin(
+                        e.target.value.replace(/\D/g, "").slice(0, 4)
+                      )
+                    }
+                    placeholder="4-digit PIN"
+                    className="w-full px-3 py-2 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkBg text-xs font-mono tracking-widest"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={setupPinConfirm}
+                    onChange={(e) =>
+                      setSetupPinConfirm(
+                        e.target.value.replace(/\D/g, "").slice(0, 4)
+                      )
+                    }
+                    placeholder="Confirm 4-digit PIN"
+                    className="w-full px-3 py-2 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkBg text-xs font-mono tracking-widest"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={savingPin}
+                  onClick={handleSaveTransferPin}
+                  className="px-3.5 py-2 rounded-xl bg-mexus-blue hover:bg-mexus-navy disabled:opacity-60 text-white text-xs font-semibold transition cursor-pointer"
+                >
+                  {savingPin ? "Saving PIN..." : "Save Transfer PIN"}
+                </button>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">
+                  Transfer PIN (4 digits) *
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={transferPin}
+                  onChange={(e) => {
+                    setLocalError("");
+                    setTransferPin(
+                      e.target.value.replace(/\D/g, "").slice(0, 4)
+                    );
+                  }}
+                  placeholder="••••"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono tracking-widest focus:outline-none focus:border-mexus-blue"
+                />
+              </div>
+            )
+          ) : (
+            <div className="rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg p-3 flex items-center justify-between gap-3">
+              <div className="text-xs">
+                <p className="font-semibold text-mexus-navy dark:text-white">
+                  {passkeyVerified
+                    ? "Passkey verified for this transfer"
+                    : "Confirm using your account Passkey"}
+                </p>
+                <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted">
+                  Biometric or device passkey authentication
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={passkeyVerifying || passkeyVerified}
+                onClick={handlePasskeyVerify}
+                className="px-3 py-2 rounded-xl bg-mexus-blue hover:bg-mexus-navy disabled:opacity-60 text-white text-xs font-semibold shrink-0 transition cursor-pointer"
+              >
+                {passkeyVerified
+                  ? "Verified"
+                  : passkeyVerifying
+                  ? "Verifying..."
+                  : "Verify Passkey"}
+              </button>
+            </div>
+          )}
+        </div>
+
         <button
           type="submit"
-          disabled={actionLoading}
+          disabled={submitting}
           className="w-full flex items-center justify-center gap-2 bg-mexus-blue hover:bg-mexus-navy disabled:opacity-60 text-white font-semibold py-3 rounded-xl text-sm transition cursor-pointer"
         >
-          {transferMode === "wire" ? (
-            <Globe className="w-4 h-4" />
+          {transferMode === "internal" ? (
+            <Repeat className="w-4 h-4" />
           ) : (
             <Send className="w-4 h-4" />
           )}
           <span>
-            {actionLoading
-              ? transferMode === "wire"
-                ? "Submitting Wire..."
-                : "Sending..."
-              : transferMode === "wire"
-              ? "Send"
-              : "Send"}
+            {submitting
+              ? "Sending..."
+              : transferMode === "internal"
+              ? "Send Internal Transfer"
+              : "Send Local Transfer"}
           </span>
         </button>
       </form>

@@ -1,5 +1,11 @@
 import React from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { useAuthStore } from "../store/useAuthStore";
 import AppShell from "../components/layout/AppShell";
@@ -9,11 +15,26 @@ import Dashboard from "../pages/Dashboard";
 import KycPage from "../pages/KycPage";
 import DepositPage from "../pages/DepositPage";
 import TransferPage from "../pages/TransferPage";
+import InternationalTransferPage from "../pages/InternationalTransferPage";
 import CardsPage from "../pages/CardPage";
 import HistoryPage from "../pages/HistoryPage";
 import ProfilePage from "../pages/ProfilePage";
 import SupportChatPage from "../pages/SupportPage";
 import FloatingSupportWidget from "../components/support/FloatingSupportWidget";
+
+const TAB_TO_PATH = {
+  dashboard: "/dashboard",
+  transfers: "/transfers",
+  transfer: "/transfers",
+  international: "/transfers/international",
+  wire: "/transfers/international",
+  deposit: "/deposit",
+  cards: "/cards",
+  history: "/history",
+  profile: "/profile",
+  kyc: "/kyc",
+  support: "/support",
+};
 
 function FullScreenSpinner({ label = "Loading..." }) {
   return (
@@ -31,6 +52,7 @@ function ProtectedWorkspace({ children }) {
   const initialized = useAuthStore((s) => s.initialized);
   const loading = useAuthStore((s) => s.loading);
   const location = useLocation();
+  const navigate = useNavigate();
 
   if (!initialized || (loading && !user)) {
     return <FullScreenSpinner label="Loading workspace..." />;
@@ -40,9 +62,23 @@ function ProtectedWorkspace({ children }) {
     return <Navigate to="/auth" replace state={{ from: location.pathname }} />;
   }
 
+  const handleNavigateTab = (tab) => {
+    if (!tab) return;
+    if (String(tab).startsWith("/")) {
+      navigate(tab);
+      return;
+    }
+    const target = TAB_TO_PATH[String(tab).toLowerCase()] || "/dashboard";
+    navigate(target);
+  };
+
+  const childWithNav = React.isValidElement(children)
+    ? React.cloneElement(children, { onNavigateTab: handleNavigateTab })
+    : children;
+
   return (
     <>
-      <AppShell>{children}</AppShell>
+      <AppShell>{childWithNav}</AppShell>
       <FloatingSupportWidget />
     </>
   );
@@ -89,6 +125,22 @@ export default function AppRoutes() {
           <ProtectedWorkspace>
             <TransferPage />
           </ProtectedWorkspace>
+        }
+      />
+
+      <Route
+        path="/transfers/international"
+        element={
+          <ProtectedWorkspace>
+            <InternationalTransferPage />
+          </ProtectedWorkspace>
+        }
+      />
+
+      <Route
+        path="/international-transfer"
+        element={
+          <Navigate to="/transfers/international" replace />
         }
       />
 

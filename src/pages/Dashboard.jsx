@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Send,
-  Plus,
+  Building2,
+  Globe,
   CreditCard,
   History,
   AlertTriangle,
@@ -15,6 +16,8 @@ import {
   Copy,
   Check,
   RefreshCw,
+  ShieldCheck,
+  ChevronRight,
 } from "lucide-react";
 import BrandLogo from "../components/brand/BrandLogo";
 import { useAuthStore } from "../store/useAuthStore";
@@ -90,6 +93,8 @@ export default function Dashboard({ onNavigateTab }) {
           minimumFractionDigits: 0,
         })}`;
 
+  const displayName = profile?.full_name || "Mexus Customer";
+
   const initials = (profile?.full_name || user?.email || "MB")
     .trim()
     .split(/\s+/)
@@ -97,7 +102,11 @@ export default function Dashboard({ onNavigateTab }) {
     .map((part) => part[0]?.toUpperCase())
     .join("");
 
-  const goToRoute = (path, tabId) => {
+  const goToRoute = (path, tabId, state) => {
+    if (state) {
+      navigate(path, { state });
+      return;
+    }
     if (typeof onNavigateTab === "function" && tabId) {
       onNavigateTab(tabId);
       return;
@@ -133,33 +142,22 @@ export default function Dashboard({ onNavigateTab }) {
   const recentTransactions = transactions.slice(0, 4);
 
   return (
-    <div className="space-y-3 pb-4">
+    <div className="space-y-3.5 pb-4">
       {/* Top App Bar */}
       <header className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <BrandLogo className="h-8 w-auto object-contain" alt="Mexus Bank" />
-        </div>
+        <span className="text-base font-bold tracking-tight text-mexus-navy dark:text-white">
+          Dashboard
+        </span>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => goToRoute("/profile", "profile")}
-            aria-label="Open profile"
-            className="w-9 h-9 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue font-bold text-xs flex items-center justify-center cursor-pointer"
-          >
-            {initials}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => goToRoute("/profile", "profile")}
+          aria-label="Open profile"
+          className="w-9 h-9 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue font-bold text-xs flex items-center justify-center cursor-pointer"
+        >
+          {initials}
+        </button>
       </header>
-
-      <div className="flex items-center gap-2 pl-2">
-        <p className="text-sm text-mexus-muted dark:text-mexus-darkMuted leading-none">
-          Welcome back,
-        </p>
-        <h1 className="font-bold text-sm text-mexus-navy dark:text-white mt-0.5 leading-tight">
-          {profile?.full_name || "Mexus Customer"}
-        </h1>
-      </div>
 
       {/* KYC Status Banner */}
       {kycStatus !== "verified" && (
@@ -172,9 +170,9 @@ export default function Dashboard({ onNavigateTab }) {
         >
           <div className="flex items-center gap-2.5">
             {kycStatus === "pending" ? (
-              <Clock className="w-5 h-5 text-mexus-blue shrink-0 mt-0.5" />
+              <Clock className="w-5 h-5 text-mexus-blue shrink-0" />
             ) : (
-              <AlertTriangle className="w-5 h-5 text-mexus-warning shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-mexus-warning shrink-0" />
             )}
             <div className="text-xs">
               <p className="font-bold text-mexus-navy dark:text-white">
@@ -199,9 +197,24 @@ export default function Dashboard({ onNavigateTab }) {
         </div>
       )}
 
-      {/* Main Balance Hero Card */}
-      <section className="rounded-xl bg-gradient-to-br from-mexus-navy via-[#0A2563] to-mexus-blue p-5 text-white shadow-md">
-        <div className="flex items-center justify-between">
+      {/* Main Balance Hero Card (with Logo & Name inside Hero) */}
+      <section className="rounded-2xl bg-gradient-to-br from-mexus-navy via-[#0A2563] to-mexus-blue p-5 text-white shadow-md">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
+          <div className="inline-flex items-center rounded-lg bg-white/95 px-2.5 py-1">
+            <BrandLogo className="h-6 w-auto object-contain" alt="Mexus Bank" />
+          </div>
+
+          <div className="text-right min-w-0">
+            <p className="text-[10px] uppercase tracking-wider text-blue-200">
+              Welcome back
+            </p>
+            <p className="text-xs sm:text-sm font-bold text-white truncate">
+              {displayName}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex items-center justify-between">
           <span className="text-xs font-medium text-blue-200">
             Available Balance • {account?.currency || "USD"}
           </span>
@@ -220,7 +233,7 @@ export default function Dashboard({ onNavigateTab }) {
           </button>
         </div>
 
-        <div className="mt-2 flex justify-between gap-2">
+        <div className="mt-2 flex items-center justify-between gap-2">
           <p className="text-3xl font-bold tracking-tight">
             {hideBalance ? "••••••••" : `$${formattedBalance}`}
           </p>
@@ -234,60 +247,80 @@ export default function Dashboard({ onNavigateTab }) {
           >
             <RefreshCw
               className={`w-4 h-4 ${
-                refreshing || loadingTx ? "animate-spin text-mexus-blue" : ""
+                refreshing || loadingTx ? "animate-spin text-sky-300" : ""
               }`}
             />
           </button>
         </div>
 
-        <div className="mt-2 flex items-center gap-2">
-          <span className="text-xs font-mono text-blue-100">
-            Acct: {accountNumber || "Loading..."}
-          </span>
-          {accountNumber && (
-            <button
-              type="button"
-              onClick={handleCopyAccount}
-              aria-label="Copy account number"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-white transition cursor-pointer"
-            >
-              {copiedAcc ? (
-                <>
-                  <Check className="w-3 h-3 text-emerald-300" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3 h-3" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
-          )}
-        </div>
-
-        <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 font-medium">
-            {isUnlimited ? (
-              <>
-                <BadgeCheck className="w-3.5 h-3.5 text-emerald-300" />
-                <span>Verified • Unlimited</span>
-              </>
-            ) : (
-              <span>
-                Max: {maxLimitLabel} • Tx: {transferLimitLabel}
-              </span>
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-mono text-blue-100 truncate">
+              Acct: {accountNumber || "Loading..."}
+            </span>
+            {accountNumber && (
+              <button
+                type="button"
+                onClick={handleCopyAccount}
+                aria-label="Copy account number"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[11px] text-white transition cursor-pointer shrink-0"
+              >
+                {copiedAcc ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-300" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
             )}
-          </span>
+          </div>
 
-          <span className="uppercase tracking-wider font-semibold text-blue-200">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-blue-200 shrink-0">
             {kycStatus}
           </span>
         </div>
       </section>
 
-      {/* Quick Actions */}
-      <section aria-label="Quick Actions" className="grid grid-cols-4 gap-2.5">
+      {/* Standalone Limit Pill */}
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder shadow-2xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue text-[11px] font-bold shrink-0">
+            {isUnlimited ? (
+              <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5" />
+            )}
+            <span>Limit</span>
+          </span>
+          <span className="text-xs font-semibold text-mexus-navy dark:text-white truncate">
+            {isUnlimited
+              ? "Verified • Unlimited"
+              : `Max: ${maxLimitLabel} • Tx: ${transferLimitLabel}`}
+          </span>
+        </div>
+
+        {!isUnlimited && (
+          <button
+            type="button"
+            onClick={() => navigate("/kyc")}
+            className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-mexus-blue hover:underline shrink-0 cursor-pointer"
+          >
+            <span>Upgrade</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Quick Actions: Send, Local Transfer, International Transfer, Cards, History */}
+      <section
+        aria-label="Quick Actions"
+        className="grid grid-cols-3 sm:grid-cols-5 gap-2.5"
+      >
         <button
           type="button"
           onClick={() => goToRoute("/transfers", "transfers")}
@@ -296,18 +329,35 @@ export default function Dashboard({ onNavigateTab }) {
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
             <Send className="w-4 h-4" />
           </div>
-          <span className="text-xs font-medium">Send</span>
+          <span className="text-xs font-medium text-center leading-tight">
+            Send
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => navigate("/deposit")}
+          onClick={() => goToRoute("/transfers", "transfers", { mode: "local" })}
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
-            <Plus className="w-4 h-4" />
+            <Building2 className="w-4 h-4" />
           </div>
-          <span className="text-xs font-medium">Deposit</span>
+          <span className="text-xs font-medium text-center leading-tight">
+            Local Transfer
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate("/international-transfer")}
+          className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
+        >
+          <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
+            <Globe className="w-4 h-4" />
+          </div>
+          <span className="text-xs font-medium text-center leading-tight">
+            International Transfer
+          </span>
         </button>
 
         <button
@@ -318,18 +368,22 @@ export default function Dashboard({ onNavigateTab }) {
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
             <CreditCard className="w-4 h-4" />
           </div>
-          <span className="text-xs font-medium">Cards</span>
+          <span className="text-xs font-medium text-center leading-tight">
+            Cards
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => goToRoute("/history", "history")}
-          className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
+          className="col-span-2 sm:col-span-1 flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
             <History className="w-4 h-4" />
           </div>
-          <span className="text-xs font-medium">History</span>
+          <span className="text-xs font-medium text-center leading-tight">
+            History
+          </span>
         </button>
       </section>
 
@@ -391,7 +445,7 @@ export default function Dashboard({ onNavigateTab }) {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <p className="text-xs font-semibold text-mexus-text dark:text-mexus-darkText truncate">
-                          {
+                          {tx.description ||
                             (meta.isIncoming ? "Deposit" : "Withdrawal")}
                         </p>
                         <span

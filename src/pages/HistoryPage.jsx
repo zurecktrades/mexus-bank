@@ -14,6 +14,39 @@ import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../store/useAuthStore";
 import { getTransactionMeta } from "../utils/txDisplay";
 
+function extractTransferDetails(tx) {
+  const raw = tx?.metadata?.transfer_details || tx?.transfer_details || null;
+  if (raw && typeof raw === "object") {
+    return {
+      recipient_name: raw.recipient_name || "",
+      account_number: raw.account_number || "",
+      bank_name: raw.bank_name || "",
+      swift_bic: raw.swift_bic || "",
+      country: raw.country || "",
+      note: raw.note || "",
+    };
+  }
+
+  // Fallback for rows where details were encoded into description
+  const desc = String(tx?.description || "");
+  if (!desc) return null;
+
+  const toMatch = desc.match(/Transfer to\s+"([^"]+)"/i);
+  const bankMatch = desc.match(/\(([^(),]+),\s*([^)]+)\)/);
+  const swiftMatch = desc.match(/\b([A-Z]{6}[A-Z0-9]{2,5})\b/);
+
+  if (!toMatch && !bankMatch && !swiftMatch) return null;
+
+  return {
+    recipient_name: toMatch ? toMatch[1].trim() : "",
+    account_number: "",
+    bank_name: bankMatch ? bankMatch[1].trim() : "",
+    swift_bic: swiftMatch ? swiftMatch[1].trim() : "",
+    country: bankMatch ? bankMatch[2].trim() : "",
+    note: "",
+  };
+}
+
 export default function HistoryPage() {
   const user = useAuthStore((s) => s.user);
 
@@ -59,12 +92,18 @@ export default function HistoryPage() {
 
       if (!search.trim()) return true;
       const q = search.trim().toLowerCase();
+      const details = extractTransferDetails(tx);
       const haystack = [
         tx.description,
         tx.reference,
         tx.type,
         tx.status,
         String(tx.amount),
+        details?.recipient_name,
+        details?.account_number,
+        details?.bank_name,
+        details?.swift_bic,
+        details?.country,
       ]
         .filter(Boolean)
         .join(" ")
@@ -96,18 +135,35 @@ export default function HistoryPage() {
       "Direction",
       "Type",
       "Description",
+      "Recipient Name",
+      "Account / IBAN",
+      "Bank Name",
+      "SWIFT / BIC",
+      "Country",
       "Reference",
       "Status",
       "Amount",
     ];
     const rows = filteredTransactions.map((tx) => {
       const meta = getTransactionMeta(tx, user?.id);
+      const details = extractTransferDetails(tx);
       const dateStr = tx.created_at
         ? new Date(tx.created_at).toISOString()
         : "";
       const label = (
-         (meta.isIncoming ? "Deposit" : "Withdrawal")
+        tx.description || (meta.isIncoming ? "Deposit" : "Withdrawal")
       ).replaceAll('"', '""');
+      const recipientName = (details?.recipient_name || "").replaceAll(
+        '"',
+        '""'
+      );
+      const accountNum = (details?.account_number || "").replaceAll(
+        '"',
+        '""'
+      );
+      const bankName = (details?.bank_name || "").replaceAll('"', '""');
+      const swiftBic = (details?.swift_bic || "").replaceAll('"', '""');
+      const country = (details?.country || "").replaceAll('"', '""');
       const ref = (tx.reference || tx.id || "").toString().replaceAll('"', '""');
       const amt = Number(tx.amount ?? 0).toFixed(2);
       return [
@@ -115,6 +171,11 @@ export default function HistoryPage() {
         `"${meta.isIncoming ? "incoming" : "outgoing"}"`,
         `"${tx.type || "transfer"}"`,
         `"${label}"`,
+        `"${recipientName}"`,
+        `"${accountNum}"`,
+        `"${bankName}"`,
+        `"${swiftBic}"`,
+        `"${country}"`,
         `"${ref}"`,
         `"${tx.status || "completed"}"`,
         `"${amt}"`,
@@ -137,6 +198,7 @@ export default function HistoryPage() {
   const selectedMeta = selectedTx
     ? getTransactionMeta(selectedTx, user?.id)
     : null;
+  const selectedDetails = selectedTx ? extractTransferDetails(selectedTx) : null;
 
   return (
     <div className="space-y-6 pb-8">
@@ -176,7 +238,7 @@ export default function HistoryPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by description, reference, or amount..."
+            placeholder="Search by description, recipient, bank, country, or reference..."
             className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard text-sm focus:outline-none focus:border-mexus-blue"
           />
         </div>
@@ -216,6 +278,11 @@ export default function HistoryPage() {
         ) : (
           filteredTransactions.map((tx) => {
             const meta = getTransactionMeta(tx, user?.id);
+            const details = extractTransferDetails(tx);
+            const rowTitle =
+              details?.recipient_name ||
+              tx.description ||
+              (meta.isIncoming ? "Deposit" : "Withdrawal");
 
             return (
               <button
@@ -239,13 +306,14 @@ export default function HistoryPage() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-mexus-navy dark:text-white truncate">
-                      {
-                        (meta.isIncoming ? "Deposit" : "Withdrawal")}
+                      {rowTitle}
                     </p>
                     <p className="text-[11px] text-mexus-muted dark:text-mexus-darkMuted truncate">
                       {tx.created_at
                         ? new Date(tx.created_at).toLocaleString()
                         : "Recent"}{" "}
+                      {details?.bank_name ? `• ${details.bank_name}` : ""}{" "}
+                      {details?.country ? `(${details.country})` : ""}{" "}
                       {tx.reference ? `• Ref: ${tx.reference}` : ""}
                     </p>
                   </div>
@@ -277,7 +345,7 @@ export default function HistoryPage() {
           onClick={() => setSelectedTx(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-5 space-y-4 shadow-xl"
+            className="w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-5 space-y-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -337,6 +405,85 @@ export default function HistoryPage() {
                     (selectedMeta.isIncoming ? "Deposit" : "Withdrawal")}
                 </span>
               </div>
+
+              {selectedDetails &&
+                (selectedDetails.recipient_name ||
+                  selectedDetails.account_number ||
+                  selectedDetails.bank_name ||
+                  selectedDetails.swift_bic ||
+                  selectedDetails.country) && (
+                  <div className="pt-2.5 mt-1 border-t border-mexus-border dark:border-mexus-darkBorder space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-mexus-muted dark:text-mexus-darkMuted">
+                      Recipient Details
+                    </p>
+
+                    {selectedDetails.recipient_name && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          Name
+                        </span>
+                        <span className="font-semibold text-mexus-navy dark:text-white text-right">
+                          {selectedDetails.recipient_name}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedDetails.account_number && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          Account / IBAN
+                        </span>
+                        <span className="font-mono font-semibold text-mexus-navy dark:text-white text-right break-all">
+                          {selectedDetails.account_number}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedDetails.bank_name && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          Bank Name
+                        </span>
+                        <span className="font-semibold text-mexus-navy dark:text-white text-right">
+                          {selectedDetails.bank_name}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedDetails.swift_bic && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          SWIFT / BIC
+                        </span>
+                        <span className="font-mono font-semibold text-mexus-navy dark:text-white text-right">
+                          {selectedDetails.swift_bic}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedDetails.country && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          Country
+                        </span>
+                        <span className="font-semibold text-mexus-navy dark:text-white text-right">
+                          {selectedDetails.country}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedDetails.note && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          Note
+                        </span>
+                        <span className="font-medium text-mexus-navy dark:text-white text-right">
+                          {selectedDetails.note}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               <div className="flex items-center justify-between gap-3 pt-1 border-t border-mexus-border dark:border-mexus-darkBorder">
                 <span className="text-mexus-muted dark:text-mexus-darkMuted">
