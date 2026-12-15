@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
@@ -19,6 +19,7 @@ import {
   Check,
   Sparkles,
   Headphones,
+  ChevronDown,
 } from "lucide-react";
 import BrandLogo from "../components/brand/BrandLogo";
 import { useThemeStore } from "../store/useThemeStore";
@@ -62,6 +63,29 @@ const BENEFITS = [
   "A banking experience that works across devices",
 ];
 
+const FAQS = [
+  {
+    question: "What are the default transaction and balance limits?",
+    answer:
+      "Accounts start with a $50,000 single-transfer limit and a $500,000 maximum balance limit prior to full verification.",
+  },
+  {
+    question: "What types of transfers can I make?",
+    answer:
+      "You can send Internal Transfers between accounts on the platform, Local Transfers to domestic bank accounts, and International Wire Transfers using a beneficiary's name, IBAN/account number, SWIFT/BIC code, bank name, and destination country.",
+  },
+  {
+    question: "How do I unlock unlimited transfer and balance limits?",
+    answer:
+      "Completing and getting your KYC verification approved removes the caps on your account.",
+  },
+  {
+    question: "How do I reach support?",
+    answer:
+      "You can open Live Chat from the menu or the floating headset support widget",
+  },
+];
+
 const containerVariants = {
   hidden: { opacity: 0 },
   visible: {
@@ -95,6 +119,7 @@ export default function LandingPage() {
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
   const user = useAuthStore((s) => s.user);
+  const [openIndex, setOpenIndex] = useState(0);
 
   const primaryCtaTo = user ? "/dashboard" : "/auth";
 
@@ -127,6 +152,9 @@ export default function LandingPage() {
             </a>
             <a href="#security" className="hover:text-mexus-navy transition">
               Security
+            </a>
+            <a href="#faq" className="hover:text-mexus-navy transition">
+              FAQ
             </a>
             <Link to="/auth" className="hover:text-mexus-navy transition">
               Open Account
@@ -439,7 +467,7 @@ export default function LandingPage() {
                   </p>
                   <p className="mt-1 text-sm font-bold">$2,150.00</p>
                 </div>
-                <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+                <div className="rounded-2xl border border-mexus-border/15 bg-white/10 p-4">
                   <ArrowUpRight size={18} className="text-rose-200" />
                   <p className="mt-3 text-[10px] text-blue-100/70">
                     Money sent
@@ -506,6 +534,61 @@ export default function LandingPage() {
               </span>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* FAQ Section */}
+      <section
+        id="faq"
+        className="relative z-10 scroll-mt-24 mx-auto max-w-6xl px-5 pb-20"
+      >
+        <motion.div
+          variants={reveal}
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, amount: 0.25 }}
+          className="max-w-2xl mb-8"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-mexus-blue">
+            FREQUENTLY ASKED QUESTIONS
+          </p>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight text-mexus-navy dark:text-white sm:text-4xl">
+            Answers to common questions
+          </h2>
+        </motion.div>
+
+        <div className="space-y-3">
+          {FAQS.map((item, index) => {
+            const isOpen = openIndex === index;
+            return (
+              <div
+                key={item.question}
+                className="rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder overflow-hidden shadow-2xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenIndex(isOpen ? -1 : index)}
+                  aria-expanded={isOpen}
+                  className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-mexus-background/60 dark:hover:bg-mexus-darkBg/50 cursor-pointer"
+                >
+                  <span className="text-sm sm:text-base font-semibold text-mexus-navy dark:text-white">
+                    {item.question}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 text-mexus-muted dark:text-mexus-darkMuted transition-transform duration-200 ${
+                      isOpen ? "rotate-180 text-mexus-blue" : ""
+                    }`}
+                  />
+                </button>
+
+                {isOpen && (
+                  <div className="px-5 pb-4 pt-1 text-xs sm:text-sm leading-relaxed text-mexus-muted dark:text-mexus-darkMuted border-t border-mexus-border/60 dark:border-mexus-darkBorder">
+                    {item.answer}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -587,6 +670,12 @@ export default function LandingPage() {
                   className="text-sm text-mexus-muted transition hover:text-mexus-blue dark:text-mexus-darkMuted"
                 >
                   Security
+                </a>
+                <a
+                  href="#faq"
+                  className="text-sm text-mexus-muted transition hover:text-mexus-blue dark:text-mexus-darkMuted"
+                >
+                  FAQ
                 </a>
               </div>
             </div>

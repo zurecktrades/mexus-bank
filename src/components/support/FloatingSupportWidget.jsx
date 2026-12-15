@@ -1,9 +1,8 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   MessageSquare,
   Phone,
-  Mail,
   X,
   Headphones,
   Copy,
@@ -14,10 +13,16 @@ const SUPPORT_PHONE = "+1 (800) 555-0194";
 const SUPPORT_EMAIL = "support@mexusbank.com";
 
 export default function FloatingSupportWidget() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [activePanel, setActivePanel] = useState("menu"); // 'menu' | 'contact'
   const [copiedField, setCopiedField] = useState("");
+
+  // Hide the floating widget on /support
+  if (location.pathname === "/support" || location.pathname.startsWith("/support/")) {
+    return null;
+  }
 
   const copyValue = async (key, text) => {
     try {
@@ -36,7 +41,11 @@ export default function FloatingSupportWidget() {
   };
 
   return (
-    <div className="fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5">
+    <div
+      className={`fixed bottom-20 right-4 z-40 flex flex-col items-end gap-2.5 transition-opacity duration-200 ${
+        open ? "opacity-100" : "opacity-75 hover:opacity-100 focus-within:opacity-100"
+      }`}
+    >
       {open && (
         <div
           role="dialog"
@@ -189,7 +198,7 @@ export default function FloatingSupportWidget() {
         {open ? (
           <X className="w-5 h-5" />
         ) : (
-          <MessageSquare className="w-5 h-5" />
+          <Headphones className="w-5 h-5" />
         )}
       </button>
     </div>
