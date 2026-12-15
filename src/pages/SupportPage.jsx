@@ -182,9 +182,6 @@ export default function SupportPage() {
     <div className="space-y-5 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-mexus-blue">
-            CONCIERGE &amp; DESK
-          </p>
           <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
             Live Chat Support
           </h1>

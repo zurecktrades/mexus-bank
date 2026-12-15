@@ -67,13 +67,7 @@ const MENU_ITEMS = [
     icon: Globe,
     to: "/transfers/international",
   },
-  {
-    key: "internal-transfer",
-    label: "Internal Transfer",
-    icon: Repeat,
-    to: "/transfers",
-    state: { mode: "internal" },
-  },
+  
   {
     key: "transactions",
     label: "Transactions",

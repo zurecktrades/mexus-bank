@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Send,
+  Download,
   Building2,
   Globe,
   CreditCard,
@@ -316,21 +316,21 @@ export default function Dashboard({ onNavigateTab }) {
         )}
       </div>
 
-      {/* Quick Actions: Send, Local Transfer, International Transfer, Cards, History */}
+      {/* Quick Actions: Deposit, Local Transfer, International Transfer, Cards, History */}
       <section
         aria-label="Quick Actions"
         className="grid grid-cols-3 sm:grid-cols-5 gap-2.5"
       >
         <button
           type="button"
-          onClick={() => goToRoute("/transfers", "transfers")}
+          onClick={() => goToRoute("/deposit", "deposit")}
           className="flex flex-col items-center gap-1.5 p-3 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder hover:border-mexus-blue transition cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue flex items-center justify-center">
-            <Send className="w-4 h-4" />
+            <Download className="w-4 h-4" />
           </div>
           <span className="text-xs font-medium text-center leading-tight">
-            Send
+            Deposit
           </span>
         </button>
 

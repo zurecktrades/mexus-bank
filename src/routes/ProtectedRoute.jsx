@@ -1,7 +1,8 @@
+// ProtectedRoute.jsx
 import React from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
 import { useAuthStore } from "../store/useAuthStore";
+import MexusLoadingIndicator from "../components/MexusLoadingIndicator";
 
 export default function ProtectedRoute({ children }) {
   const user = useAuthStore((state) => state.user);
@@ -10,14 +11,13 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-mexus-background dark:bg-mexus-darkBg text-mexus-text dark:text-mexus-darkText flex flex-col items-center justify-center gap-3 p-6">
-        <div className="w-11 h-11 rounded-2xl bg-mexus-navy flex items-center justify-center text-white font-bold text-lg animate-pulse">
-          M
-        </div>
-        <div className="flex items-center gap-2 text-xs text-mexus-muted dark:text-mexus-darkMuted">
-          <ShieldCheck className="w-4 h-4 text-mexus-blue" />
-          <span>Verifying session...</span>
-        </div>
+      <div className="min-h-screen bg-mexus-background dark:bg-mexus-darkBg text-mexus-text dark:text-mexus-darkText flex items-center justify-center p-6">
+        <MexusLoadingIndicator
+          size={56}
+          contained
+          label="Verifying session"
+          sublabel="Verifying session..."
+        />
       </div>
     );
   }

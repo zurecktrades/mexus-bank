@@ -1,6 +1,8 @@
+// PublicRoute.jsx
 import React from "react";
 import { Navigate } from "react-router-dom";
 import { useAuthStore } from "../store/useAuthStore";
+import MexusLoadingIndicator from "../components/MexusLoadingIndicator";
 
 export default function PublicRoute({ children }) {
   const user = useAuthStore((state) => state.user);
@@ -9,9 +11,7 @@ export default function PublicRoute({ children }) {
   if (loading) {
     return (
       <div className="min-h-screen bg-mexus-background dark:bg-mexus-darkBg flex items-center justify-center p-6">
-        <div className="w-10 h-10 rounded-xl bg-mexus-navy flex items-center justify-center text-white font-bold animate-pulse">
-          M
-        </div>
+        <MexusLoadingIndicator size={52} contained label="Loading" />
       </div>
     );
   }

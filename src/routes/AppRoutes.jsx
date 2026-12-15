@@ -6,9 +6,10 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useAuthStore } from "../store/useAuthStore";
 import AppShell from "../components/layout/AppShell";
+import BrandLogo from "../components/brand/BrandLogo";
 import LandingPage from "../pages/LandingPage";
 import AuthPage from "../pages/AuthPage";
 import Dashboard from "../pages/Dashboard";
@@ -37,12 +38,127 @@ const TAB_TO_PATH = {
 };
 
 function FullScreenSpinner({ label = "Loading..." }) {
+  const prefersReducedMotion = useReducedMotion();
+
   return (
-    <div className="min-h-screen bg-mexus-background dark:bg-mexus-darkBg text-mexus-text dark:text-mexus-darkText flex flex-col items-center justify-center gap-3">
-      <Loader2 className="w-7 h-7 animate-spin text-mexus-blue" />
-      <p className="text-xs font-medium text-mexus-muted dark:text-mexus-darkMuted">
-        {label}
-      </p>
+    <div
+      role="status"
+      aria-live="polite"
+      className="relative min-h-screen overflow-hidden bg-mexus-background dark:bg-mexus-darkBg text-mexus-text dark:text-mexus-darkText flex flex-col items-center justify-center px-6"
+    >
+      {/* Subtle ambient aura */}
+      <motion.div
+        aria-hidden="true"
+        animate={
+          prefersReducedMotion
+            ? undefined
+            : {
+                scale: [1, 1.14, 1],
+                opacity: [0.35, 0.6, 0.35],
+              }
+        }
+        transition={
+          prefersReducedMotion
+            ? undefined
+            : {
+                duration: 3.2,
+                repeat: Infinity,
+                ease: "easeInOut",
+              }
+        }
+        className="pointer-events-none absolute w-72 h-72 rounded-full bg-mexus-blue/15 dark:bg-mexus-blue/20 blur-3xl"
+      />
+
+      <div className="relative flex flex-col items-center gap-5">
+        {/* Orbiting ring + BrandLogo badge */}
+        <div className="relative w-28 h-28 flex items-center justify-center">
+          {/* Outer slow clockwise arc */}
+          <motion.svg
+            viewBox="0 0 100 100"
+            className="absolute inset-0 w-full h-full text-mexus-blue"
+            animate={prefersReducedMotion ? undefined : { rotate: 360 }}
+            transition={
+              prefersReducedMotion
+                ? undefined
+                : { duration: 2.4, repeat: Infinity, ease: "linear" }
+            }
+          >
+            <circle
+              cx="50"
+              cy="50"
+              r="45"
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.16"
+              strokeWidth="3"
+            />
+            <circle
+              cx="50"
+              cy="50"
+              r="45"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeDasharray="72 212"
+            />
+          </motion.svg>
+
+          {/* Inner counter-rotating accent arc */}
+          <motion.svg
+            viewBox="0 0 100 100"
+            className="absolute inset-2.5 w-[calc(100%-1.25rem)] h-[calc(100%-1.25rem)] text-mexus-navy dark:text-sky-400"
+            animate={prefersReducedMotion ? undefined : { rotate: -360 }}
+            transition={
+              prefersReducedMotion
+                ? undefined
+                : { duration: 3.6, repeat: Infinity, ease: "linear" }
+            }
+          >
+            <circle
+              cx="50"
+              cy="50"
+              r="45"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeDasharray="34 250"
+              strokeOpacity="0.75"
+            />
+          </motion.svg>
+
+          {/* Center Mexus Bank logo card */}
+
+        </div>
+
+        {/* Status label + sleek sliding accent bar */}
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-xs font-semibold tracking-wide text-mexus-navy dark:text-white">
+            {label}
+          </p>
+
+          <div className="w-36 h-1 rounded-full bg-mexus-border/70 dark:bg-mexus-darkBorder overflow-hidden">
+            <motion.div
+              className="h-full w-1/2 rounded-full bg-gradient-to-r from-mexus-navy via-mexus-blue to-sky-400"
+              animate={
+                prefersReducedMotion
+                  ? { x: "50%" }
+                  : { x: ["-60%", "160%"] }
+              }
+              transition={
+                prefersReducedMotion
+                  ? undefined
+                  : {
+                      duration: 1.45,
+                      repeat: Infinity,
+                      ease: [0.4, 0, 0.2, 1],
+                    }
+              }
+            />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -55,7 +171,7 @@ function ProtectedWorkspace({ children }) {
   const navigate = useNavigate();
 
   if (!initialized || (loading && !user)) {
-    return <FullScreenSpinner label="Loading workspace..." />;
+    return <FullScreenSpinner label="Loading..." />;
   }
 
   if (!user) {
