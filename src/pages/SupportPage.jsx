@@ -3,8 +3,10 @@ import { Send, CheckCheck } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../store/useAuthStore";
 
-const MANAGER_NAME = "Mexus Support";
+const MANAGER_NAME = "AI Assistant";
 const MANAGER_ROLE = "Mexus Support AI";
+const HUMAN_SUPPORT_NAME = "Mexus Support";
+const HUMAN_SUPPORT_ROLE = "Mexus Support Agent";
 
 const EMAIL_REQUEST_RESPONSE =
   "Thanks for reaching out! Please submit your email address so I can assist you further.";
@@ -33,6 +35,16 @@ function containsEmailAddress(text) {
   return EMAIL_PROVIDERS.some((provider) => value.includes(provider));
 }
 
+function isAutomatedAiMessage(body = "") {
+  const text = String(body || "");
+  return (
+    text.startsWith("Hi ") ||
+    text === EMAIL_REQUEST_RESPONSE ||
+    text === TRANSFER_RESPONSE ||
+    text.startsWith("Please include a valid email address")
+  );
+}
+
 export default function SupportPage() {
   const user = useAuthStore((s) => s.user);
   const profile = useAuthStore((s) => s.profile);
@@ -41,6 +53,8 @@ export default function SupportPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [managerTyping, setManagerTyping] = useState(false);
+  const [activeResponderName, setActiveResponderName] = useState(MANAGER_NAME);
+  const [activeResponderRole, setActiveResponderRole] = useState(MANAGER_ROLE);
 
   // Flow stages: 'greeting' -> 'awaiting_email' -> 'completed'
   const [flowStage, setFlowStage] = useState("greeting");
@@ -54,14 +68,30 @@ export default function SupportPage() {
     "there";
 
   const appendMessage = (msg) => {
+    if (
+      msg?.sender_role === "manager" &&
+      !isAutomatedAiMessage(msg?.body)
+    ) {
+      setActiveResponderName(HUMAN_SUPPORT_NAME);
+      setActiveResponderRole(HUMAN_SUPPORT_ROLE);
+    }
+
     setMessages((prev) => {
       if (prev.some((m) => m.id === msg.id)) return prev;
       return [...prev, msg];
     });
   };
 
-  // Derive stage from existing messages if user already went through the flow
+  // Derive stage and active support label from existing messages
   useEffect(() => {
+    const hasHumanReply = messages.some(
+      (m) => m.sender_role === "manager" && !isAutomatedAiMessage(m.body)
+    );
+    if (hasHumanReply) {
+      setActiveResponderName(HUMAN_SUPPORT_NAME);
+      setActiveResponderRole(HUMAN_SUPPORT_ROLE);
+    }
+
     const hasTransferred = messages.some(
       (m) =>
         m.sender_role === "manager" &&
@@ -141,6 +171,20 @@ export default function SupportPage() {
           }
         }
       )
+      .on("broadcast", { event: "agent_typing" }, (payload) => {
+        const data = payload?.payload;
+        if (!data) return;
+        const label = data.senderName || HUMAN_SUPPORT_NAME;
+        if (data.isTyping) {
+          setActiveResponderName(label);
+          setActiveResponderRole(
+            label === "System" ? "System Notice" : HUMAN_SUPPORT_ROLE
+          );
+          setManagerTyping(true);
+        } else {
+          setManagerTyping(false);
+        }
+      })
       .subscribe();
 
     return () => {
@@ -250,7 +294,7 @@ export default function SupportPage() {
   };
 
   return (
-    <div className="space-y-5 pb-4">
+    <div className="space-y-5 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">
@@ -263,15 +307,15 @@ export default function SupportPage() {
       <div className="rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="relative w-11 h-11 rounded-2xl bg-mexus-blue/12 text-mexus-blue flex items-center justify-center font-bold text-sm">
-            AI
+            {activeResponderName === HUMAN_SUPPORT_NAME ? "MS" : "AI"}
             <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-mexus-success ring-2 ring-mexus-white dark:ring-mexus-darkCard" />
           </div>
           <div>
             <p className="text-sm font-bold text-mexus-navy dark:text-white">
-              {MANAGER_NAME}
+              {activeResponderName}
             </p>
             <p className="text-xs text-mexus-muted dark:text-mexus-darkMuted">
-              {MANAGER_ROLE} • Online
+              {activeResponderRole} • Online
             </p>
           </div>
         </div>
@@ -320,7 +364,7 @@ export default function SupportPage() {
           {managerTyping && (
             <div className="flex justify-start">
               <div className="rounded-2xl rounded-bl-sm px-3.5 py-2 bg-mexus-background dark:bg-mexus-darkBg border border-mexus-border dark:border-mexus-darkBorder text-[11px] text-mexus-muted dark:text-mexus-darkMuted">
-                {MANAGER_NAME} is typing...
+                {activeResponderName} is typing...
               </div>
             </div>
           )}
@@ -336,7 +380,7 @@ export default function SupportPage() {
             type="text"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={`Message ${MANAGER_NAME}...`}
+            placeholder={`Message ${activeResponderName}...`}
             className="flex-1 px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard text-xs focus:outline-none focus:border-mexus-blue"
           />
           <button

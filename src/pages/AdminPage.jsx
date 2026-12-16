@@ -158,6 +158,7 @@ export default function AdminPage() {
   const chatEndRef = useRef(null);
   const activeTabRef = useRef(activeTab);
   const selectedChatUserIdRef = useRef(selectedChatUserId);
+  const supportChannelRef = useRef(null);
 
   useEffect(() => {
     activeTabRef.current = activeTab;
@@ -261,6 +262,39 @@ export default function AdminPage() {
       supabase.removeChannel(channel);
     };
   }, [appendSupportMessage]);
+
+  // Broadcast channel so user's SupportPage sees "Mexus Support" when a human types
+  useEffect(() => {
+    if (!selectedChatUserId) return;
+
+    const typingChannel = supabase.channel(`support-room-${selectedChatUserId}`);
+    typingChannel.subscribe();
+    supportChannelRef.current = typingChannel;
+
+    return () => {
+      if (supportChannelRef.current === typingChannel) {
+        supportChannelRef.current = null;
+      }
+      supabase.removeChannel(typingChannel);
+    };
+  }, [selectedChatUserId]);
+
+  useEffect(() => {
+    if (!supportChannelRef.current || !selectedChatUserId) return;
+    const isTyping =
+      activeTab === "support" &&
+      (Boolean(chatDraft.trim()) || Boolean(chatSending)) &&
+      chatRole === "manager";
+
+    supportChannelRef.current.send({
+      type: "broadcast",
+      event: "agent_typing",
+      payload: {
+        isTyping,
+        senderName: chatRole === "system" ? "System" : "Mexus Support",
+      },
+    });
+  }, [activeTab, selectedChatUserId, chatDraft, chatSending, chatRole]);
 
   useEffect(() => {
     try {
@@ -379,7 +413,6 @@ export default function AdminPage() {
     return map;
   }, [users]);
 
-  // Build conversations grouped by user_id, ordered by most recent message
   const conversations = useMemo(() => {
     const grouped = new Map();
 
@@ -479,11 +512,21 @@ export default function AdminPage() {
     [userMap, selectedChatUserId]
   );
 
+  const isHumanTypingInThread =
+    Boolean(chatDraft.trim()) || Boolean(chatSending);
+  const activeAgentLabel =
+    chatRole === "system" ? "System" : "Mexus Support";
+
   useEffect(() => {
     if (activeTab === "support") {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [activeTab, selectedChatUserId, activeConversationMessages.length]);
+  }, [
+    activeTab,
+    selectedChatUserId,
+    activeConversationMessages.length,
+    isHumanTypingInThread,
+  ]);
 
   const pendingTransactions = useMemo(
     () => transactions.filter((t) => normalizeStatus(t.status) === "pending"),
@@ -1203,7 +1246,6 @@ export default function AdminPage() {
           </div>
 
           <div className="flex items-center gap-2">
-
             <button
               type="button"
               onClick={() => fetchAdminData()}
@@ -1262,19 +1304,18 @@ export default function AdminPage() {
                 >
                   <X className="w-4 h-4" />
                 </button>
-                
               </div>
 
               {renderNavItems()}
 
-             <button
-              type="button"
-              onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-mexus-danger/10 text-mexus-danger hover:bg-mexus-danger/20 text-xs font-semibold transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-mexus-danger/10 text-mexus-danger hover:bg-mexus-danger/20 text-xs font-semibold transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             </div>
 
             <div className="pt-4 border-t border-mexus-border dark:border-mexus-darkBorder text-[11px] text-mexus-muted dark:text-mexus-darkMuted">
@@ -2378,7 +2419,7 @@ export default function AdminPage() {
                                 }`}
                               >
                                 {conv.lastMessage?.sender_role === "manager"
-                                  ? "You: "
+                                  ? "Mexus Support: "
                                   : conv.lastMessage?.sender_role === "system"
                                   ? "System: "
                                   : ""}
@@ -2413,15 +2454,21 @@ export default function AdminPage() {
                         </p>
                       )}
 
-                      <select
-                        value={chatRole}
-                        onChange={(e) => setChatRole(e.target.value)}
-                        aria-label="Sender role"
-                        className="px-2.5 py-1.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-[11px] font-semibold"
-                      >
-                        <option value="manager">Send as Manager</option>
-                        <option value="system">Send as System</option>
-                      </select>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-2.5 py-1 rounded-xl bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue text-[11px] font-bold">
+                          {activeAgentLabel}
+                        </span>
+
+                        <select
+                          value={chatRole}
+                          onChange={(e) => setChatRole(e.target.value)}
+                          aria-label="Sender role"
+                          className="px-2.5 py-1.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-[11px] font-semibold"
+                        >
+                          <option value="manager">Send as Mexus Support</option>
+                          <option value="system">Send as System</option>
+                        </select>
+                      </div>
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-mexus-background/40 dark:bg-mexus-darkBg/30">
@@ -2471,7 +2518,7 @@ export default function AdminPage() {
                                 {msg.body}
                               </div>
                               <span className="text-[10px] text-mexus-muted mt-1 px-1">
-                                {isManager ? "Manager" : "User"} •{" "}
+                                {isManager ? "Mexus Support" : "User"} •{" "}
                                 {msg.created_at
                                   ? new Date(msg.created_at).toLocaleTimeString(
                                       [],
@@ -2486,6 +2533,15 @@ export default function AdminPage() {
                           );
                         })
                       )}
+
+                      {isHumanTypingInThread && (
+                        <div className="flex justify-end">
+                          <div className="rounded-2xl rounded-br-xs px-3.5 py-2 bg-mexus-blue/15 text-mexus-blue text-[11px] font-semibold">
+                            {activeAgentLabel} is typing...
+                          </div>
+                        </div>
+                      )}
+
                       <div ref={chatEndRef} />
                     </div>
 
@@ -2502,7 +2558,7 @@ export default function AdminPage() {
                           selectedChatUserId
                             ? `Reply to ${
                                 activeChatUser?.full_name || "user"
-                              }...`
+                              } as ${activeAgentLabel}...`
                             : "Select a user first..."
                         }
                         className="flex-1 px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-xs focus:outline-none focus:border-mexus-blue"
