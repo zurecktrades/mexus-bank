@@ -65,6 +65,7 @@ export default function TransferPage({ onNavigateTab }) {
   const [selectedBank, setSelectedBank] = useState("");
   const [showBankSuggestions, setShowBankSuggestions] = useState(false);
   const [localAccountNumber, setLocalAccountNumber] = useState("");
+  const [routingNumber, setRoutingNumber] = useState("");
   const [localRecipientName, setLocalRecipientName] = useState("");
 
   // Shared transfer fields
@@ -315,6 +316,7 @@ export default function TransferPage({ onNavigateTab }) {
     }
 
     const effectiveBank = (selectedBank || bankQuery).trim();
+    const cleanRouting = routingNumber.replace(/\D/g, "").trim();
 
     if (transferMode === "internal") {
       if (!internalAccount.trim()) {
@@ -340,6 +342,14 @@ export default function TransferPage({ onNavigateTab }) {
       }
       if (!localAccountNumber.trim()) {
         setLocalError("Enter the recipient's bank account number.");
+        return;
+      }
+      if (!/^\d{9}$/.test(cleanRouting)) {
+        setLocalError("Enter a valid 9-digit routing number.");
+        return;
+      }
+      if (!localRecipientName.trim()) {
+        setLocalError("Enter the recipient's name.");
         return;
       }
     }
@@ -395,6 +405,7 @@ export default function TransferPage({ onNavigateTab }) {
           transferMode === "internal"
             ? resolvedRecipient.accountNumber
             : localAccountNumber.trim(),
+        routingNumber: transferMode === "local" ? cleanRouting : undefined,
         recipientName:
           transferMode === "internal"
             ? resolvedRecipient.fullName
@@ -423,6 +434,66 @@ export default function TransferPage({ onNavigateTab }) {
         throw new Error(msg);
       }
 
+      const createdTxId = res?.data?.id;
+      const createdTxMeta = res?.data?.metadata || {};
+
+      if (transferMode === "local" && cleanRouting) {
+        if (createdTxId) {
+          await supabase
+            .from("transactions")
+            .update({
+              routing_number: cleanRouting,
+              metadata: {
+                ...createdTxMeta,
+                routing_number: cleanRouting,
+                transfer_details: {
+                  ...(createdTxMeta.transfer_details || {}),
+                  transfer_type: "local",
+                  recipient_name:
+                    localRecipientName.trim() || effectiveBank,
+                  account_number: localAccountNumber.trim(),
+                  bank_name: effectiveBank,
+                  routing_number: cleanRouting,
+                  note: cleanNote,
+                },
+              },
+            })
+            .eq("id", createdTxId);
+        } else if (user?.id) {
+          const { data: latestTx } = await supabase
+            .from("transactions")
+            .select("id, metadata")
+            .eq("sender_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          if (latestTx?.id) {
+            const existingMeta = latestTx.metadata || {};
+            await supabase
+              .from("transactions")
+              .update({
+                routing_number: cleanRouting,
+                metadata: {
+                  ...existingMeta,
+                  routing_number: cleanRouting,
+                  transfer_details: {
+                    ...(existingMeta.transfer_details || {}),
+                    transfer_type: "local",
+                    recipient_name:
+                      localRecipientName.trim() || effectiveBank,
+                    account_number: localAccountNumber.trim(),
+                    bank_name: effectiveBank,
+                    routing_number: cleanRouting,
+                    note: cleanNote,
+                  },
+                },
+              })
+              .eq("id", latestTx.id);
+          }
+        }
+      }
+
       if (user?.id) {
         await Promise.all([
           fetchUserData?.(user.id),
@@ -448,7 +519,7 @@ export default function TransferPage({ onNavigateTab }) {
               }${localAccountNumber.trim()}`,
         bankInfo:
           transferMode === "local"
-            ? `Local Bank: ${effectiveBank}`
+            ? `Local Bank: ${effectiveBank} • Routing: ${cleanRouting}`
             : "Mexus Internal",
         description: tx.senderDescription || senderSummaryDescription,
         authLabel: authMethod === "passkey" ? "Passkey" : "Transfer PIN",
@@ -461,6 +532,7 @@ export default function TransferPage({ onNavigateTab }) {
 
       setAmount("");
       setReasonNote("");
+      setRoutingNumber("");
       setTransferPin("");
       setPasskeyVerified(false);
       toast.success(
@@ -505,7 +577,7 @@ export default function TransferPage({ onNavigateTab }) {
                 <div>
                   <h2
                     id="transfer-ban-title"
-                    className="text-sm font-extrabold text-mexus-navy dark:text-white"
+                    className="text-sm font-bold text-mexus-navy dark:text-white"
                   >
                     Account Temporary Ban
                   </h2>
@@ -797,16 +869,39 @@ export default function TransferPage({ onNavigateTab }) {
 
               <div>
                 <label className="block text-xs font-semibold mb-1.5">
-                  Recipient Name *
+                  Routing Number (9 digits) *
                 </label>
                 <input
                   type="text"
-                  value={localRecipientName}
-                  onChange={(e) => setLocalRecipientName(e.target.value)}
-                  placeholder="Beneficiary name"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+                  inputMode="numeric"
+                  maxLength={9}
+                  value={routingNumber}
+                  onChange={(e) => {
+                    setLocalError("");
+                    setRoutingNumber(
+                      e.target.value.replace(/\D/g, "").slice(0, 9)
+                    );
+                  }}
+                  placeholder="e.g. 021000021"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm font-mono tracking-wider focus:outline-none focus:border-mexus-blue"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">
+                Recipient Name *
+              </label>
+              <input
+                type="text"
+                value={localRecipientName}
+                onChange={(e) => {
+                  setLocalError("");
+                  setLocalRecipientName(e.target.value);
+                }}
+                placeholder="Beneficiary name"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-background dark:bg-mexus-darkBg text-sm focus:outline-none focus:border-mexus-blue"
+              />
             </div>
           </div>
         )}

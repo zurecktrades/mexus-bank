@@ -393,7 +393,7 @@ export default function InternationalTransferPage({ onNavigateTab }) {
                 <div>
                   <h2
                     id="wire-ban-title"
-                    className="text-sm font-extrabold text-mexus-navy dark:text-white"
+                    className="text-sm font-bold text-mexus-navy dark:text-white"
                   >
                     Account Temporary Ban
                   </h2>

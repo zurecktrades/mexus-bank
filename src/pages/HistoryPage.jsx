@@ -367,7 +367,7 @@ export default function HistoryPage() {
                 {selectedMeta.isIncoming ? "Deposit" : "Withdrawal"}
               </p>
               <p
-                className={`text-2xl font-extrabold mt-1 ${selectedMeta.tone.amountColor}`}
+                className={`text-2xl font-bold mt-1 ${selectedMeta.tone.amountColor}`}
               >
                 {selectedMeta.formattedAmount}
               </p>

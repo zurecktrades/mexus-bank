@@ -32,6 +32,7 @@ import {
   CreditCard,
   MessageSquare,
   Send,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { filterBanksByQuery } from "../data/banks";
@@ -147,6 +148,8 @@ export default function AdminPage() {
   const [chatSearch, setChatSearch] = useState("");
   const [chatDraft, setChatDraft] = useState("");
   const [chatRole, setChatRole] = useState("manager");
+  const [endingChat, setEndingChat] = useState(false);
+  const [confirmEndChat, setConfirmEndChat] = useState(false);
   const [seenChatUserIds, setSeenChatUserIds] = useState(() => {
     try {
       const raw = localStorage.getItem("mexus_admin_seen_chat_users");
@@ -166,6 +169,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     selectedChatUserIdRef.current = selectedChatUserId;
+    setConfirmEndChat(false);
   }, [selectedChatUserId]);
 
   const [fundingMethods, setFundingMethods] = useState(
@@ -226,7 +230,7 @@ export default function AdminPage() {
     fetchAdminData();
   }, [fetchAdminData]);
 
-  // Live Realtime subscription for support_messages
+  // Live Realtime subscription for support_messages (INSERT & DELETE)
   useEffect(() => {
     const channel = supabase
       .channel("admin-support-messages")
@@ -256,14 +260,25 @@ export default function AdminPage() {
           }
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "support_messages",
+        },
+        () => {
+          fetchAdminData();
+        }
+      )
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [appendSupportMessage]);
+  }, [appendSupportMessage, fetchAdminData]);
 
-  // Broadcast channel so user's SupportPage sees "Mexus Support" when a human types
+  // Broadcast channel so user's SupportPage sees "Mexus Support" when a human types or conversation ends
   useEffect(() => {
     if (!selectedChatUserId) return;
 
@@ -699,6 +714,48 @@ export default function AdminPage() {
       );
     } else {
       toast.error(res.error || "Failed to send message.");
+    }
+  };
+
+  const handleEndConversation = async () => {
+    if (!selectedChatUserId || endingChat) return;
+
+    const targetUserId = selectedChatUserId;
+    setEndingChat(true);
+
+    try {
+      const { error: delErr } = await supabase
+        .from("support_messages")
+        .delete()
+        .eq("user_id", targetUserId);
+
+      if (delErr) throw delErr;
+
+      // Notify the user's room to clear local chat immediately as well
+      if (supportChannelRef.current) {
+        await supportChannelRef.current.send({
+          type: "broadcast",
+          event: "conversation_ended",
+          payload: { userId: targetUserId },
+        });
+      }
+
+      // Immediately update Zustand store state if available
+      useAdminStore.setState((prev) => ({
+        supportMessages: (prev.supportMessages || []).filter(
+          (m) => m.user_id !== targetUserId
+        ),
+      }));
+
+      setSeenChatUserIds((prev) => prev.filter((id) => id !== targetUserId));
+      setConfirmEndChat(false);
+      setChatDraft("");
+      toast.success("Conversation ended and cleared for both sides.");
+      await fetchAdminData();
+    } catch (err) {
+      toast.error(err?.message || "Failed to end conversation.");
+    } finally {
+      setEndingChat(false);
     }
   };
 
@@ -2386,7 +2443,7 @@ export default function AdminPage() {
                                   <p
                                     className={`text-xs truncate ${
                                       conv.hasNewUserMessage
-                                        ? "font-extrabold text-mexus-navy dark:text-white"
+                                        ? "font-bold text-mexus-navy dark:text-white"
                                         : "font-bold text-mexus-navy dark:text-white"
                                     }`}
                                   >
@@ -2434,7 +2491,7 @@ export default function AdminPage() {
 
                   {/* Right: Active Conversation Thread */}
                   <div className="lg:col-span-8 rounded-2xl bg-mexus-white dark:bg-mexus-darkCard border border-mexus-border dark:border-mexus-darkBorder flex flex-col overflow-hidden">
-                    <div className="px-5 py-3.5 border-b border-mexus-border dark:border-mexus-darkBorder flex items-center justify-between gap-3">
+                    <div className="px-5 py-3.5 border-b border-mexus-border dark:border-mexus-darkBorder flex flex-wrap items-center justify-between gap-3">
                       {activeChatUser ? (
                         <div className="min-w-0">
                           <p className="text-sm font-bold text-mexus-navy dark:text-white truncate">
@@ -2454,7 +2511,7 @@ export default function AdminPage() {
                         </p>
                       )}
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         <span className="px-2.5 py-1 rounded-xl bg-mexus-light dark:bg-mexus-blue/20 text-mexus-blue text-[11px] font-bold">
                           {activeAgentLabel}
                         </span>
@@ -2468,6 +2525,44 @@ export default function AdminPage() {
                           <option value="manager">Send as Mexus Support</option>
                           <option value="system">Send as System</option>
                         </select>
+
+                        {selectedChatUserId &&
+                          activeConversationMessages.length > 0 &&
+                          (!confirmEndChat ? (
+                            <button
+                              type="button"
+                              disabled={endingChat}
+                              onClick={() => setConfirmEndChat(true)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-mexus-danger/10 text-mexus-danger hover:bg-mexus-danger/20 text-[11px] font-semibold transition cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>End Chat</span>
+                            </button>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={endingChat}
+                                onClick={handleEndConversation}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-mexus-danger text-white hover:opacity-90 disabled:opacity-50 text-[11px] font-semibold transition cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>
+                                  {endingChat
+                                    ? "Ending..."
+                                    : "Confirm End & Clear"}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={endingChat}
+                                onClick={() => setConfirmEndChat(false)}
+                                className="px-2 py-1.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder text-[11px] font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ))}
                       </div>
                     </div>
 
@@ -2478,8 +2573,8 @@ export default function AdminPage() {
                         </div>
                       ) : activeConversationMessages.length === 0 ? (
                         <div className="h-full flex items-center justify-center text-xs text-mexus-muted">
-                          No messages in this thread yet. Send the first message
-                          below.
+                          No active messages in this thread. Send a message
+                          below to start or reply.
                         </div>
                       ) : (
                         activeConversationMessages.map((msg) => {
