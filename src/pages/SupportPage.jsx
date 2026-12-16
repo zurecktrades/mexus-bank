@@ -3,7 +3,7 @@ import { Send, CheckCheck } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../store/useAuthStore";
 
-const MANAGER_NAME = "AI Assistant";
+const MANAGER_NAME = "Mexus Support";
 const MANAGER_ROLE = "Mexus Support AI";
 
 const EMAIL_REQUEST_RESPONSE =
