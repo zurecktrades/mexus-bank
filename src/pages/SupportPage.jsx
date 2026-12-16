@@ -6,8 +6,32 @@ import { useAuthStore } from "../store/useAuthStore";
 const MANAGER_NAME = "AI Assistant";
 const MANAGER_ROLE = "Mexus Support AI";
 
-const AI_PRE_RESPONSE =
-  "Thanks for reaching out! Please wait while I transfer you to a human agent.\nResponse time may vary depending on the volume of requests. In the meantime, please provide any relevant details about your issue so we can assist you more efficiently.";
+const EMAIL_REQUEST_RESPONSE =
+  "Thanks for reaching out! Please submit your email address so I can assist you further.";
+
+const TRANSFER_RESPONSE =
+  "Please hold while I transfer you to a human agent. Response time may vary depending on the volume of requests.";
+
+const EMAIL_PROVIDERS = [
+  "@gmail",
+  "@yahoo",
+  "@email",
+  "@outlook",
+  "@hotmail",
+  "@icloud",
+  "@proton",
+];
+
+function containsEmailAddress(text) {
+  const value = String(text || "").trim().toLowerCase();
+  if (!value) return false;
+
+  const hasStandardEmail =
+    /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(value);
+  if (hasStandardEmail) return true;
+
+  return EMAIL_PROVIDERS.some((provider) => value.includes(provider));
+}
 
 export default function SupportPage() {
   const user = useAuthStore((s) => s.user);
@@ -17,6 +41,9 @@ export default function SupportPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [managerTyping, setManagerTyping] = useState(false);
+
+  // Flow stages: 'greeting' -> 'awaiting_email' -> 'completed'
+  const [flowStage, setFlowStage] = useState("greeting");
 
   const bottomRef = useRef(null);
   const replyTimerRef = useRef(null);
@@ -32,6 +59,31 @@ export default function SupportPage() {
       return [...prev, msg];
     });
   };
+
+  // Derive stage from existing messages if user already went through the flow
+  useEffect(() => {
+    const hasTransferred = messages.some(
+      (m) =>
+        m.sender_role === "manager" &&
+        String(m.body || "").startsWith("Please hold while I transfer you")
+    );
+    if (hasTransferred) {
+      setFlowStage("completed");
+      return;
+    }
+
+    const hasRequestedEmail = messages.some(
+      (m) =>
+        m.sender_role === "manager" &&
+        String(m.body || "").includes("submit your email address")
+    );
+    if (hasRequestedEmail) {
+      setFlowStage("awaiting_email");
+      return;
+    }
+
+    setFlowStage("greeting");
+  }, [messages]);
 
   // Load initial messages + subscribe to Supabase Realtime
   useEffect(() => {
@@ -107,6 +159,32 @@ export default function SupportPage() {
     };
   }, []);
 
+  const sendBotReply = async (replyBody) => {
+    if (user?.id) {
+      const { data: insertedMgr } = await supabase
+        .from("support_messages")
+        .insert({
+          user_id: user.id,
+          sender_role: "manager",
+          body: replyBody,
+        })
+        .select()
+        .single();
+
+      if (insertedMgr) {
+        appendMessage(insertedMgr);
+        return;
+      }
+    }
+
+    appendMessage({
+      id: `local-m-${Date.now()}`,
+      sender_role: "manager",
+      body: replyBody,
+      created_at: new Date().toISOString(),
+    });
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
     const text = draft.trim();
@@ -142,44 +220,37 @@ export default function SupportPage() {
     }
 
     setSending(false);
-    setManagerTyping(true);
 
-    replyTimerRef.current = setTimeout(async () => {
-      if (user?.id) {
-        const { data: insertedMgr } = await supabase
-          .from("support_messages")
-          .insert({
-            user_id: user.id,
-            sender_role: "manager",
-            body: AI_PRE_RESPONSE,
-          })
-          .select()
-          .single();
+    // Once completed, AI sends nothing on subsequent messages
+    if (flowStage === "completed") {
+      return;
+    }
 
-        if (insertedMgr) {
-          appendMessage(insertedMgr);
-        } else {
-          appendMessage({
-            id: `local-m-${Date.now()}`,
-            sender_role: "manager",
-            body: AI_PRE_RESPONSE,
-            created_at: new Date().toISOString(),
-          });
-        }
+    let botReply = null;
+    if (flowStage === "greeting") {
+      botReply = EMAIL_REQUEST_RESPONSE;
+      setFlowStage("awaiting_email");
+    } else if (flowStage === "awaiting_email") {
+      if (containsEmailAddress(text)) {
+        botReply = TRANSFER_RESPONSE;
+        setFlowStage("completed");
       } else {
-        appendMessage({
-          id: `local-m-${Date.now()}`,
-          sender_role: "manager",
-          body: AI_PRE_RESPONSE,
-          created_at: new Date().toISOString(),
-        });
+        botReply =
+          "Please include a valid email address (for example, name@gmail.com or name@yahoo.com) so I can transfer you.";
       }
+    }
+
+    if (!botReply) return;
+
+    setManagerTyping(true);
+    replyTimerRef.current = setTimeout(async () => {
+      await sendBotReply(botReply);
       setManagerTyping(false);
-    }, 1100);
+    }, 900);
   };
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className="space-y-5 pb-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-mexus-navy dark:text-white mt-0.5">

@@ -171,7 +171,7 @@ export default function DepositPage({ onNavigateTab }) {
     setAmount("");
     setTxHash("");
     setDescription("");
-    toast.info("Deposit submitted and pending admin approval.");
+    toast.info("Deposit submitted");
   };
 
   const activeError = localError || error;

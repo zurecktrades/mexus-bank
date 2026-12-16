@@ -36,7 +36,7 @@ const TAB_TO_PATH = {
   history: "/history",
   profile: "/profile",
   kyc: "/kyc",
-  support: "/chat",
+  support: "/support",
   chat: "/chat",
 };
 

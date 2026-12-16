@@ -6,9 +6,10 @@ import MexusLoadingIndicator from "../components/MexusLoadingIndicator";
 
 export default function PublicRoute({ children }) {
   const user = useAuthStore((state) => state.user);
+  const profile = useAuthStore((state) => state.profile);
   const loading = useAuthStore((state) => state.loading);
 
-  if (loading) {
+  if (loading || (user && !profile)) {
     return (
       <div className="min-h-screen bg-mexus-background dark:bg-mexus-darkBg flex items-center justify-center p-6">
         <MexusLoadingIndicator size={52} contained label="Loading" />
@@ -17,7 +18,12 @@ export default function PublicRoute({ children }) {
   }
 
   if (user) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <Navigate
+        to={profile?.role === "admin" ? "/admin" : "/dashboard"}
+        replace
+      />
+    );
   }
 
   return children;

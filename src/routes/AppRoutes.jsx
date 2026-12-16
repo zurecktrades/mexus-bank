@@ -21,6 +21,7 @@ import CardsPage from "../pages/CardPage";
 import HistoryPage from "../pages/HistoryPage";
 import ProfilePage from "../pages/ProfilePage";
 import SupportChatPage from "../pages/SupportPage";
+import AdminPage from "../pages/AdminPage";
 import FloatingSupportWidget from "../components/support/FloatingSupportWidget";
 
 const TAB_TO_PATH = {
@@ -128,8 +129,7 @@ function FullScreenSpinner({ label = "Loading..." }) {
             />
           </motion.svg>
 
-          {/* Center Mexus Bank logo card */}
-
+         
         </div>
 
         {/* Status label + sleek sliding accent bar */}
@@ -165,17 +165,23 @@ function FullScreenSpinner({ label = "Loading..." }) {
 
 function ProtectedWorkspace({ children }) {
   const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.profile);
   const initialized = useAuthStore((s) => s.initialized);
   const loading = useAuthStore((s) => s.loading);
   const location = useLocation();
   const navigate = useNavigate();
 
   if (!initialized || (loading && !user)) {
-    return <FullScreenSpinner label="Loading..." />;
+    return <FullScreenSpinner label="Loading workspace..." />;
   }
 
   if (!user) {
     return <Navigate to="/auth" replace state={{ from: location.pathname }} />;
+  }
+
+  // Redirect admins to /admin if they land on user routes
+  if (profile?.role === "admin") {
+    return <Navigate to="/admin" replace />;
   }
 
   const handleNavigateTab = (tab) => {
@@ -200,17 +206,46 @@ function ProtectedWorkspace({ children }) {
   );
 }
 
+function AdminWorkspace({ children }) {
+  const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.profile);
+  const initialized = useAuthStore((s) => s.initialized);
+  const loading = useAuthStore((s) => s.loading);
+  const location = useLocation();
+
+  if (!initialized || loading || (user && !profile)) {
+    return <FullScreenSpinner label="Verifying admin access..." />;
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace state={{ from: location.pathname }} />;
+  }
+
+  if (profile?.role !== "admin") {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return children;
+}
+
 function PublicOnlyAuthRoute() {
   const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.profile);
   const initialized = useAuthStore((s) => s.initialized);
   const location = useLocation();
 
-  if (!initialized) {
+  if (!initialized || (user && !profile)) {
     return <FullScreenSpinner label="Preparing sign-in..." />;
   }
 
   if (user) {
-    const dest = location.state?.from || "/dashboard";
+    const isAdmin = profile?.role === "admin";
+    const fallbackDest = isAdmin ? "/admin" : "/dashboard";
+    const requested = location.state?.from;
+    const dest =
+      requested && (isAdmin || !requested.startsWith("/admin"))
+        ? requested
+        : fallbackDest;
     return <Navigate to={dest} replace />;
   }
 
@@ -225,6 +260,15 @@ export default function AppRoutes() {
       <Route path="/auth" element={<PublicOnlyAuthRoute />} />
       <Route path="/login" element={<Navigate to="/auth" replace />} />
       <Route path="/signup" element={<Navigate to="/auth" replace />} />
+
+      <Route
+        path="/admin/*"
+        element={
+          <AdminWorkspace>
+            <AdminPage />
+          </AdminWorkspace>
+        }
+      />
 
       <Route
         path="/dashboard"
@@ -255,9 +299,7 @@ export default function AppRoutes() {
 
       <Route
         path="/international-transfer"
-        element={
-          <Navigate to="/transfers/international" replace />
-        }
+        element={<Navigate to="/transfers/international" replace />}
       />
 
       <Route
