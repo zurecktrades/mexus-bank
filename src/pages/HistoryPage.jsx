@@ -3,6 +3,7 @@ import { toast } from "react-toastify";
 import {
   Search,
   Download,
+  Mail,
   ArrowUpRight,
   ArrowDownLeft,
   RefreshCw,
@@ -13,6 +14,11 @@ import {
 import { supabase } from "../lib/supabase";
 import { useAuthStore } from "../store/useAuthStore";
 import { getTransactionMeta } from "../utils/txDisplay";
+import {
+  generateBankStatementPdf,
+  loadImageAsDataUrl,
+} from "../utils/generateBankStatementPdf";
+import approvedStamp from "../assets/approved-stamp.png";
 
 function extractTransferDetails(tx) {
   const raw = tx?.metadata?.transfer_details || tx?.transfer_details || null;
@@ -21,6 +27,11 @@ function extractTransferDetails(tx) {
       recipient_name: raw.recipient_name || "",
       account_number: raw.account_number || "",
       bank_name: raw.bank_name || "",
+      routing_number:
+        raw.routing_number ||
+        tx?.routing_number ||
+        tx?.metadata?.routing_number ||
+        "",
       swift_bic: raw.swift_bic || "",
       country: raw.country || "",
       note: raw.note || "",
@@ -29,18 +40,21 @@ function extractTransferDetails(tx) {
 
   // Fallback for rows where details were encoded into description
   const desc = String(tx?.description || "");
-  if (!desc) return null;
+  const routingFallback =
+    tx?.routing_number || tx?.metadata?.routing_number || "";
+  if (!desc && !routingFallback) return null;
 
   const toMatch = desc.match(/Transfer to\s+"([^"]+)"/i);
   const bankMatch = desc.match(/\(([^(),]+),\s*([^)]+)\)/);
   const swiftMatch = desc.match(/\b([A-Z]{6}[A-Z0-9]{2,5})\b/);
 
-  if (!toMatch && !bankMatch && !swiftMatch) return null;
+  if (!toMatch && !bankMatch && !swiftMatch && !routingFallback) return null;
 
   return {
     recipient_name: toMatch ? toMatch[1].trim() : "",
     account_number: "",
     bank_name: bankMatch ? bankMatch[1].trim() : "",
+    routing_number: routingFallback,
     swift_bic: swiftMatch ? swiftMatch[1].trim() : "",
     country: bankMatch ? bankMatch[2].trim() : "",
     note: "",
@@ -49,9 +63,12 @@ function extractTransferDetails(tx) {
 
 export default function HistoryPage() {
   const user = useAuthStore((s) => s.user);
+  const profile = useAuthStore((s) => s.profile);
+  const account = useAuthStore((s) => s.account);
 
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [emailingStatement, setEmailingStatement] = useState(false);
   const [search, setSearch] = useState("");
   const [filterType, setFilterType] = useState("all"); // 'all' | 'credit' | 'debit'
   const [selectedTx, setSelectedTx] = useState(null);
@@ -102,6 +119,7 @@ export default function HistoryPage() {
         details?.recipient_name,
         details?.account_number,
         details?.bank_name,
+        details?.routing_number,
         details?.swift_bic,
         details?.country,
       ]
@@ -124,75 +142,101 @@ export default function HistoryPage() {
     }
   };
 
-  const handleExportCsv = () => {
+  const buildStatement = async () => {
+  const sortedAsc = [...filteredTransactions].sort(
+    (a, b) => new Date(a.created_at) - new Date(b.created_at)
+  );
+
+  const startDate =
+    sortedAsc[0]?.created_at || new Date().toISOString();
+  const endDate =
+    sortedAsc[sortedAsc.length - 1]?.created_at || new Date().toISOString();
+
+  const totalDelta = sortedAsc.reduce((acc, tx) => {
+    const meta = getTransactionMeta(tx, user?.id);
+    const amt = Math.abs(Number(tx.amount || 0));
+    return meta.isIncoming ? acc + amt : acc - amt;
+  }, 0);
+
+  const currentBalance = Number(account?.balance ?? 0);
+  const openingBalance = currentBalance - totalDelta;
+
+  const normalizedTxs = sortedAsc.map((tx) => {
+    const meta = getTransactionMeta(tx, user?.id);
+    return {
+      ...tx,
+      direction: meta.isIncoming ? "credit" : "debit",
+    };
+  });
+
+  const statement = await generateBankStatementPdf({
+    profile: {
+      id: user?.id,
+      full_name: profile?.full_name || user?.user_metadata?.full_name,
+      account_number: profile?.account_number || account?.account_number,
+      address: profile?.address || "",
+      email: user?.email || "",
+    },
+    transactions: normalizedTxs,
+    startDate,
+    endDate,
+    openingBalance,
+  });
+
+  return { statement, startDate, endDate };
+};
+
+
+  const handleDownloadPdf = async () => {
     if (filteredTransactions.length === 0) {
-      toast.info("No transactions to export for the current filter.");
+      toast.info("No transactions to include in the statement.");
       return;
     }
 
-    const headers = [
-      "Date",
-      "Direction",
-      "Type",
-      "Description",
-      "Recipient Name",
-      "Account / IBAN",
-      "Bank Name",
-      "SWIFT / BIC",
-      "Country",
-      "Reference",
-      "Status",
-      "Amount",
-    ];
-    const rows = filteredTransactions.map((tx) => {
-      const meta = getTransactionMeta(tx, user?.id);
-      const details = extractTransferDetails(tx);
-      const dateStr = tx.created_at
-        ? new Date(tx.created_at).toISOString()
-        : "";
-      const label = (
-        tx.description || (meta.isIncoming ? "Deposit" : "Withdrawal")
-      ).replaceAll('"', '""');
-      const recipientName = (details?.recipient_name || "").replaceAll(
-        '"',
-        '""'
-      );
-      const accountNum = (details?.account_number || "").replaceAll(
-        '"',
-        '""'
-      );
-      const bankName = (details?.bank_name || "").replaceAll('"', '""');
-      const swiftBic = (details?.swift_bic || "").replaceAll('"', '""');
-      const country = (details?.country || "").replaceAll('"', '""');
-      const ref = (tx.reference || tx.id || "").toString().replaceAll('"', '""');
-      const amt = Number(tx.amount ?? 0).toFixed(2);
-      return [
-        `"${dateStr}"`,
-        `"${meta.isIncoming ? "incoming" : "outgoing"}"`,
-        `"${tx.type || "transfer"}"`,
-        `"${label}"`,
-        `"${recipientName}"`,
-        `"${accountNum}"`,
-        `"${bankName}"`,
-        `"${swiftBic}"`,
-        `"${country}"`,
-        `"${ref}"`,
-        `"${tx.status || "completed"}"`,
-        `"${amt}"`,
-      ].join(",");
-    });
+    const { statement } = await buildStatement();
+    statement.download();
+    toast.success("Account statement PDF downloaded.");
+  };
 
-    const csvContent = [headers.join(","), ...rows].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `mexus-statement-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    toast.success("Account statement exported as CSV.");
+  const handleEmailStatement = async () => {
+    if (filteredTransactions.length === 0) {
+      toast.info("No transactions to send in the statement.");
+      return;
+    }
+    if (!user?.email) {
+      toast.error("No email address found for your account.");
+      return;
+    }
+
+    setEmailingStatement(true);
+    try {
+      const { statement, startDate, endDate } = await buildStatement();
+      const periodLabel = `${new Date(startDate).toLocaleDateString()} - ${new Date(endDate).toLocaleDateString()}`;
+
+      const { data, error } = await supabase.functions.invoke(
+        "send-bank-statement",
+        {
+          body: {
+            toEmail: user.email,
+            fullName: profile?.full_name || "Valued Customer",
+            periodLabel,
+            fileName: statement.fileName,
+            pdfBase64: statement.getBase64(),
+          },
+        }
+      );
+
+      if (error) throw error;
+      if (data && data.success === false) {
+        throw new Error(data.error || "Unable to send statement email.");
+      }
+
+      toast.success(`Statement sent to ${user.email}.`);
+    } catch (err) {
+      toast.error(err?.message || "Failed to email bank statement.");
+    } finally {
+      setEmailingStatement(false);
+    }
   };
 
   const selectedMeta = selectedTx
@@ -209,7 +253,7 @@ export default function HistoryPage() {
           </h1>
         </div>
 
-        <div className="flex justify-between gap-2 w-full">
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={loadTransactions}
@@ -219,14 +263,26 @@ export default function HistoryPage() {
             <span>Refresh</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 bg-mexus-blue hover:bg-mexus-navy text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={emailingStatement}
+              onClick={handleEmailStatement}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-mexus-border dark:border-mexus-darkBorder bg-mexus-white dark:bg-mexus-darkCard hover:border-mexus-blue disabled:opacity-60 text-xs font-semibold transition cursor-pointer"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>{emailingStatement ? "Sending..." : "Email PDF"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadPdf}
+              className="inline-flex items-center gap-1.5 bg-mexus-blue hover:bg-mexus-navy text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download PDF</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -410,6 +466,7 @@ export default function HistoryPage() {
                 (selectedDetails.recipient_name ||
                   selectedDetails.account_number ||
                   selectedDetails.bank_name ||
+                  selectedDetails.routing_number ||
                   selectedDetails.swift_bic ||
                   selectedDetails.country) && (
                   <div className="pt-2.5 mt-1 border-t border-mexus-border dark:border-mexus-darkBorder space-y-2">
@@ -446,6 +503,17 @@ export default function HistoryPage() {
                         </span>
                         <span className="font-semibold text-mexus-navy dark:text-white text-right">
                           {selectedDetails.bank_name}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedDetails.routing_number && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-mexus-muted dark:text-mexus-darkMuted">
+                          Routing Number
+                        </span>
+                        <span className="font-mono font-semibold text-mexus-navy dark:text-white text-right">
+                          {selectedDetails.routing_number}
                         </span>
                       </div>
                     )}

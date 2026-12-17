@@ -172,7 +172,7 @@ function ProtectedWorkspace({ children }) {
   const navigate = useNavigate();
 
   if (!initialized || (loading && !user)) {
-    return <FullScreenSpinner label="Loading workspace..." />;
+    return <FullScreenSpinner label="Loading..." />;
   }
 
   if (!user) {
